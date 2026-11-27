@@ -15,7 +15,7 @@ export function rowIdentity(result: application.QueryResult, row: number): strin
   const keys = result.table?.primaryKey
   if (!keys?.length) return
   const cells = keys.map((key) => result.rows[row]?.[result.columns.findIndex((c) => c.name === key)])
-  if (cells.some((c) => !c || c.unavailable || c.kind === 'null')) return
+  if (cells.some((c) => !c || c.unavailable || !['integer', 'text', 'binary'].includes(c.kind))) return
   return JSON.stringify(cells.map((c) => [c.kind, c.value]))
 }
 export function draftReason(result: application.QueryResult, row: number, col: number): string {
@@ -26,7 +26,7 @@ export function draftReason(result: application.QueryResult, row: number, col: n
   if (result.table.primaryKey.includes(metadata.name)) return 'Primary-key editing is not supported yet.'
   if (!textTypes.has(metadata.dataType.toLowerCase())) return 'Local drafts currently support text columns only.'
   if (!cell || cell.unavailable || !['text', 'null'].includes(cell.kind)) return 'This value cannot be drafted losslessly.'
-  if (!rowIdentity(result, row)) return 'The complete primary key is unavailable.'
+  if (!rowIdentity(result, row)) return 'A complete integer, text, or binary primary key is required.'
   return ''
 }
 export function stageDraft(result: application.QueryResult, drafts: Drafts, row: number, col: number, text: string, isNull: boolean): Drafts {

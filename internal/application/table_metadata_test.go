@@ -12,8 +12,8 @@ func TestTableStructuralEligibility(t *testing.T) {
 		candidate          bool
 		reason             string
 	}{
-		{"keyed InnoDB", "BASE TABLE", "InnoDB", []string{"id"}, true, "not implemented"},
-		{"composite key", "BASE TABLE", "innodb", []string{"owner", "id"}, true, "not implemented"},
+		{"keyed InnoDB", "BASE TABLE", "InnoDB", []string{"id"}, true, ""},
+		{"composite key", "BASE TABLE", "innodb", []string{"owner", "id"}, true, ""},
 		{"keyless", "BASE TABLE", "InnoDB", nil, false, "primary key"},
 		{"nontransactional", "BASE TABLE", "MyISAM", []string{"id"}, false, "InnoDB"},
 		{"view", "VIEW", "", nil, false, "Views"},

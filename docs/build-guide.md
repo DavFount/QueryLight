@@ -2,7 +2,7 @@
 
 This is the implementation roadmap and day-to-day build guide. Read it with [architecture.md](architecture.md) for database/session/value rules and [product.md](product.md) for UX scope. The checklist below is the source of truth for completion; check an item only when its stated evidence exists.
 
-Status as of 2026-10-15: the connection manager, explorer, SQL editor, and read-only grid are implemented for desktop testing. See [testing-m1.md](testing-m1.md) for test steps and verified coverage. Queued editing/persistence are still planned.
+The connection manager, explorer, SQL editor, bounded table preview, and transactional apply for text/NULL drafts are implemented. See [testing-m1.md](testing-m1.md) for test steps and verified coverage. Saved connection profiles and password-free import/export are implemented. General preferences and history remain planned.
 
 ## System architecture
 
@@ -16,7 +16,7 @@ flowchart TD
     DB --> SQL[database/sql and MySQL driver]
     SQL --> Servers[MariaDB or MySQL]
     App --> Preferences[Versioned local preferences: later]
-    App --> Credentials[OS credential storage: later]
+    App --> Credentials[OS credential storage]
 ```
 
 The frontend must never open database connections. Go converts database values to lossless bounded DTOs before returning them. The frontend polls operation state every 180 ms and retrieves completed results once. Completion events can be added later. A session ID identifies backend-owned state, not a frontend-owned connection.
@@ -31,7 +31,7 @@ The frontend must never open database connections. Go converts database values t
 | `internal/session/` | Future extraction from application service | Deferred until needed |
 | `internal/database/` | Lossless value codec and identifier quoting | Implemented; driver/metadata currently in application |
 | `internal/preferences/` | Versioned metadata/preferences/history policy | Later |
-| `internal/credentials/` | OS secret-store adapter | Later |
+| `internal/credentials/` | OS secret-store adapter | macOS Keychain and Windows Credential Manager |
 | `frontend/src/features/connections/` | Future extraction from App.vue workspace | Currently in App.vue |
 | `frontend/src/features/browser/` | Future extraction from App.vue workspace | Currently in App.vue |
 | `frontend/src/features/editor/` | SQL state and controls | App.vue plus components/SqlEditor.vue |
@@ -118,6 +118,8 @@ Wails generates bindings/assets, compiles the frontend, and builds the Windows a
 ```
 
 Check launch, title, icon, content, resize, focus, minimize/restore, and close. Compilation alone does not check these behaviors. The greeting demo has been replaced with the first database workflow.
+
+On macOS, `wails dev` can reuse the bundle at `build/bin/querylight.app` and delete its executable when dev mode exits. For Finder testing, run `wails build`, then copy the app bundle with `ditto build/bin/querylight.app build/bin/packaged/querylight.app`. Open the copy under `build/bin/packaged/`.
 
 ## Build troubleshooting
 
@@ -214,8 +216,12 @@ Checked items have existing evidence from setup or explicit product approval. Un
 
 ### M2 — persistence
 
-- [ ] Select/test OS credential storage, including locked/missing/deleted secrets.
-- [ ] Save non-secret connection metadata with opaque credential references.
+- [x] Save versioned connection metadata and implement macOS Keychain and Windows Credential Manager password adapters.
+- [x] Import and export a password-free connection file. Verify credential exclusion, missing or inaccessible credentials, and deletion in tests.
+- [x] Round-trip a disposable credential in the macOS Keychain.
+- [x] Verify save with password, export, delete, import, and reconnect after restarting `wails dev` on macOS (user-confirmed, 2026-11-27).
+- [x] Confirm the separate packaged macOS test copy opens from Finder (user-confirmed, 2026-11-27).
+- [ ] Verify saved connection and import/export flows in both packaged desktop apps, including Windows Credential Manager runtime.
 - [ ] Add versioned preferences and migration tests.
 - [ ] Add opt-in history with retention/deletion and sensitive-data controls.
 - [x] Add tab/disconnect/native-close guards for in-memory SQL and running work.
@@ -227,8 +233,12 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Add bounded table identity/column metadata and structural candidate reasons; unit rules and keyed/keyless metadata checks passed on both fixture engines (2026-10-15). This does not enable editing or validate write privileges.
 - [x] Define the connection/explorer/editor UX and queued editing design in [ui-design.md](ui-design.md).
 - [x] Implement bounded local text/NULL drafts, change indicators, pending row counts, review/discard, and navigation guards. Model/browser regressions pass; native draft acceptance pending.
-- [ ] Implement Ctrl+S/Apply Changes with Go-owned transactional batches. Apply remains disabled in the local-only slice.
-- [ ] Verify atomic draft batches, conflict handling, navigation guards, and uncertain commit reconciliation on both engines.
+- [x] Implement Ctrl+S/Cmd+S and Apply Changes with Go-owned text/NULL transactions.
+- [x] Verify text/NULL apply, rollback after a partial constraint failure, concurrent edits, exact value checks, and schema drift on MariaDB 11.4.12 and MySQL 8.4.11.
+- [x] Verify that a simulated lost commit acknowledgement after a real commit reports uncertainty and blocks replay on both fixture engines.
+- [x] Smoke-test native Apply Changes on macOS against the local MariaDB fixture (user-confirmed, 2026-11-27).
+- [x] Verify the native macOS app reports a conflict and retains the draft in Review Changes after a competing MariaDB update (user screenshots, 2026-11-27).
+- [ ] Verify the native Apply Changes workflow on Windows.
 
 - [ ] Implement explicit transactions on dedicated editor connections.
 - [ ] Validate implicit DDL commits and transaction/connection-loss recovery.

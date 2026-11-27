@@ -51,6 +51,8 @@ type operation struct {
 	cancel       context.CancelFunc
 	connectionID string
 	editorID     string
+	inspection   *inspectionTarget
+	applyLocked  bool
 }
 type Service struct {
 	mu          sync.Mutex
@@ -442,6 +444,9 @@ func (s *Service) StartInspection(id, schema, table string) ActionReply {
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
 	o, ctx, fail := s.register(c, "")
+	if o != nil {
+		o.inspection = &inspectionTarget{schema: schema, table: table}
+	}
 	s.mu.Unlock()
 	if fail != nil {
 		return ActionReply{Error: fail}
@@ -449,54 +454,15 @@ func (s *Service) StartInspection(id, schema, table string) ActionReply {
 	go func() {
 		start := time.Now()
 		var result *QueryResult
-		conn, err := c.db.Conn(ctx)
+		tx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err == nil {
-			defer conn.Close()
-			var exists int
-			err = conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", schema, table).Scan(&exists)
-			if err == nil && exists != 1 {
-				err = &mysql.MySQLError{Number: 1146}
-			}
-			var keys []string
-			if err == nil {
-				var rows *sql.Rows
-				rows, err = conn.QueryContext(ctx, "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND CONSTRAINT_NAME='PRIMARY' ORDER BY ORDINAL_POSITION", schema, table)
-				if err == nil {
-					for rows.Next() {
-						var key string
-						if err = rows.Scan(&key); err != nil {
-							break
-						}
-						keys = append(keys, values.QuoteIdentifier(key))
-					}
-					if err == nil {
-						err = rows.Err()
-					}
-					rows.Close()
-				}
-			}
-			if err == nil {
-				text := "SELECT * FROM " + values.QuoteIdentifier(schema) + "." + values.QuoteIdentifier(table)
-				if len(keys) > 0 {
-					text += " ORDER BY " + strings.Join(keys, ",")
-				}
-				text += " LIMIT 501"
-				var metadata *TableMetadata
-				metadata, err = tableMetadata(ctx, conn, schema, table)
-				if err == nil {
-					result, err = query(ctx, conn, text)
-				}
-				if result != nil {
-					result.Table = metadata
-					result.Notice = "Read-only preview · first 500 rows."
-					if len(keys) == 0 {
-						result.Notice += " No primary key: order may change."
-					}
-					result.ElapsedMS = time.Since(start).Milliseconds()
-					encoded, _ := json.Marshal(result)
-					if len(encoded) > MaxResultBytes {
-						result, err = nil, errResultLimit
-					}
+			defer tx.Rollback()
+			result, err = inspectTable(ctx, tx, inspectionTarget{schema: schema, table: table})
+			if result != nil {
+				result.ElapsedMS = time.Since(start).Milliseconds()
+				encoded, _ := json.Marshal(result)
+				if len(encoded) > MaxResultBytes {
+					result, err = nil, errResultLimit
 				}
 			}
 		}
@@ -507,10 +473,15 @@ func (s *Service) StartInspection(id, schema, table string) ActionReply {
 func (s *Service) finish(o *operation, e *editor, result *QueryResult, err error, ctx context.Context) {
 	var fail *Failure
 	if err != nil {
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		var applyErr *applyFailure
+		if errors.As(err, &applyErr) {
+			fail = applyErr.failure
+		} else {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			fail = safeError(err)
 		}
-		fail = safeError(err)
 	}
 	lost := false
 	if e != nil && err != nil {
@@ -570,7 +541,7 @@ func (s *Service) ReleaseOperation(id string) ActionReply {
 	return ActionReply{}
 }
 
-func query(ctx context.Context, conn *sql.Conn, text string) (*QueryResult, error) {
+func query(ctx context.Context, conn metadataReader, text string) (*QueryResult, error) {
 	rows, err := conn.QueryContext(ctx, text)
 	if err != nil {
 		return nil, err

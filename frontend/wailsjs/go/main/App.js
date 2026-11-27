@@ -14,12 +14,32 @@ export function Connect(arg1) {
   return window['go']['main']['App']['Connect'](arg1);
 }
 
+export function ConnectSaved(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConnectSaved'](arg1, arg2, arg3);
+}
+
+export function DeleteProfile(arg1) {
+  return window['go']['main']['App']['DeleteProfile'](arg1);
+}
+
 export function Disconnect(arg1) {
   return window['go']['main']['App']['Disconnect'](arg1);
 }
 
+export function ExportProfile(arg1) {
+  return window['go']['main']['App']['ExportProfile'](arg1);
+}
+
 export function GetOperation(arg1) {
   return window['go']['main']['App']['GetOperation'](arg1);
+}
+
+export function ImportProfile() {
+  return window['go']['main']['App']['ImportProfile']();
+}
+
+export function ListProfiles() {
+  return window['go']['main']['App']['ListProfiles']();
 }
 
 export function ListSchemas(arg1) {
@@ -36,6 +56,14 @@ export function OpenEditor(arg1, arg2) {
 
 export function ReleaseOperation(arg1) {
   return window['go']['main']['App']['ReleaseOperation'](arg1);
+}
+
+export function SaveProfile(arg1) {
+  return window['go']['main']['App']['SaveProfile'](arg1);
+}
+
+export function StartApply(arg1) {
+  return window['go']['main']['App']['StartApply'](arg1);
 }
 
 export function StartExecution(arg1) {

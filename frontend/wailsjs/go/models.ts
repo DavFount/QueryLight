@@ -50,6 +50,56 @@ export namespace application {
 		    return a;
 		}
 	}
+	export class DraftChange {
+	    row: number;
+	    column: number;
+	    text: string;
+	    null: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DraftChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.row = source["row"];
+	        this.column = source["column"];
+	        this.text = source["text"];
+	        this.null = source["null"];
+	    }
+	}
+	export class ApplyRequest {
+	    inspectionID: string;
+	    changes: DraftChange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ApplyRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.inspectionID = source["inspectionID"];
+	        this.changes = this.convertValues(source["changes"], DraftChange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Cell {
 	    kind: string;
 	    value: string;
@@ -132,6 +182,28 @@ export namespace application {
 	        this.tls = source["tls"];
 	    }
 	}
+	export class ConnectionProfile {
+	    name: string;
+	    host: string;
+	    port: number;
+	    user: string;
+	    database: string;
+	    tls: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectionProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.database = source["database"];
+	        this.tls = source["tls"];
+	    }
+	}
 	export class ConnectionReply {
 	    connection?: ConnectionInfo;
 	    error?: Failure;
@@ -164,6 +236,7 @@ export namespace application {
 		    return a;
 		}
 	}
+	
 	export class ExecutionRequest {
 	    editorID: string;
 	    sql: string;
@@ -343,6 +416,143 @@ export namespace application {
 	        this.status = source["status"];
 	        this.result = this.convertValues(source["result"], QueryResult);
 	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SavedProfile {
+	    id: string;
+	    connection: ConnectionProfile;
+	    passwordSaved: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SavedProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.connection = this.convertValues(source["connection"], ConnectionProfile);
+	        this.passwordSaved = source["passwordSaved"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProfileReply {
+	    profile?: SavedProfile;
+	    error?: Failure;
+	    cancelled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProfileReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = this.convertValues(source["profile"], SavedProfile);
+	        this.error = this.convertValues(source["error"], Failure);
+	        this.cancelled = source["cancelled"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProfilesReply {
+	    profiles: SavedProfile[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProfilesReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profiles = this.convertValues(source["profiles"], SavedProfile);
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SaveProfileRequest {
+	    id: string;
+	    connection: ConnectionProfile;
+	    passwordMode: string;
+	    password: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SaveProfileRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.connection = this.convertValues(source["connection"], ConnectionProfile);
+	        this.passwordMode = source["passwordMode"];
+	        this.password = source["password"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

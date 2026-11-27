@@ -1,5 +1,9 @@
 # Decisions
 
+Saved connections slice (2026-11-27): use macOS Keychain and Windows Credential Manager for optional password storage. Versioned JSON holds connection metadata and local profile IDs. Export a separate password-free connection file for teammates, and import it as a new local profile. Imported connections require an explicit connect action.
+
+Transactional apply slice (2026-11-27): use the retained Go inspection as the source of original keys and edited values. Lock and revalidate the InnoDB table, check edited cells exactly, update the batch and verify stored values before commit. Preserve drafts and require inspection after an unconfirmed commit. Keep insert/delete and manual transactions in later slices.
+
 Local drafting slice (2026-10-15): enable bounded text/NULL drafts only on structurally eligible keyed InnoDB previews. Keep Apply disabled until Go-owned transactional application and conflict handling are implemented. Preserve immutable preview values and original keys; guard destructive navigation. Native close conservatively prompts for all open connections to cover frontend-only drafts without sending their contents to Go.
 
 Adopted for the first implementation: go-sql-driver/mysql v1.9.3, CodeMirror 6 with MySQL syntax, and TanStack Vue Virtual (rows and columns). Live driver tests pass on both fixture engines; trusted-certificate TLS remains unvalidated. Operations use bounded polling initially. The application service owns the initial registry and metadata logic; dedicated packages can be extracted when needed. Rows/Statement execution mode is explicit and never causes automatic SQL replay.

@@ -5,7 +5,7 @@ export default defineConfig({
   fullyParallel: false,
   use: {
     baseURL: 'http://127.0.0.1:5179',
-    channel: 'msedge',
+    channel: process.env.QUERYLIGHT_BROWSER_CHANNEL ?? 'msedge',
     viewport: { width: 1280, height: 820 },
     trace: 'retain-on-failure',
   },

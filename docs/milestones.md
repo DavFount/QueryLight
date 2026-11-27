@@ -24,12 +24,12 @@ Demonstrate responsive scrolling of a 500-row wide result on the recorded Window
 
 ## M2: daily-use persistence
 
-Saved connection metadata, OS-backed passwords, versioned preferences, opt-in history with retention/deletion, and unsaved query recovery. Test locked/missing secret storage and confirm no plaintext passwords in files/logs/history.
+Saved connection metadata, optional OS-backed passwords, and password-free profile import/export are implemented. Verify native GUI persistence and sharing on macOS and Windows. General preferences, opt-in history with retention/deletion, and unsaved query recovery remain pending.
 
 ## M3: controlled editing
 
 Prioritize the [queued table editing workflow](ui-design.md): local drafts, visible pending changes, review/discard, and Ctrl+S/Apply Changes. Ship transactional batch application and conflict feedback before broader manual transaction controls.
 
-Local text/NULL update drafts, review/discard, per-tab counts, and navigation guards are implemented for desktop acceptance. Apply Changes is disabled; inserts/deletes, additional types, privilege/schema revalidation, conflicts, and transactional batch execution remain pending.
+Text/NULL update drafts, review/discard, per-tab counts, navigation guards, and transactional apply are implemented. Fixture tests cover schema drift, concurrent changes, and rollback on both engines. Native apply acceptance, inserts/deletes, and additional types remain pending.
 
 Explicit transactions and table editing with reliable row identity/conflict feedback. Test DDL implicit commits, connection loss, and uncertain write outcomes. SSH, export, and administration need separate scope decisions.

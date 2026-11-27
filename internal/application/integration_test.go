@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,7 +37,15 @@ func TestLiveDatabaseWorkflow(t *testing.T) {
 			if r := s.Connect(bad, true); r.Error == nil || r.Error.Code != "authentication" {
 				t.Fatalf("bad authentication: %+v", r.Error)
 			}
-			r := s.Connect(cfg, false)
+			profiles := &ProfileStore{path: filepath.Join(t.TempDir(), "connections.json"), vault: &testVault{items: map[string]string{}}}
+			profile := profiles.Save(SaveProfileRequest{
+				Connection:   ConnectionProfile{Name: cfg.Name, Host: cfg.Host, Port: cfg.Port, User: cfg.User, Database: cfg.Database, TLS: cfg.TLS},
+				PasswordMode: "remember", Password: cfg.Password,
+			})
+			if profile.Error != nil {
+				t.Fatal(profile.Error)
+			}
+			r := profiles.ConnectSaved(s, profile.Profile.ID, profile.Profile.Connection, false)
 			if r.Error != nil {
 				t.Fatal(r.Error)
 			}

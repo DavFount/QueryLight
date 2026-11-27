@@ -8,9 +8,19 @@ export function CloseEditor(arg1:string):Promise<application.ActionReply>;
 
 export function Connect(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;
 
+export function ConnectSaved(arg1:string,arg2:application.ConnectionProfile,arg3:boolean):Promise<application.ConnectionReply>;
+
+export function DeleteProfile(arg1:string):Promise<application.ActionReply>;
+
 export function Disconnect(arg1:string):Promise<application.ActionReply>;
 
+export function ExportProfile(arg1:string):Promise<application.ProfileReply>;
+
 export function GetOperation(arg1:string):Promise<application.OperationView>;
+
+export function ImportProfile():Promise<application.ProfileReply>;
+
+export function ListProfiles():Promise<application.ProfilesReply>;
 
 export function ListSchemas(arg1:string):Promise<application.MetadataReply>;
 
@@ -19,6 +29,10 @@ export function ListTables(arg1:string,arg2:string):Promise<application.Metadata
 export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionReply>;
 
 export function ReleaseOperation(arg1:string):Promise<application.ActionReply>;
+
+export function SaveProfile(arg1:application.SaveProfileRequest):Promise<application.ProfileReply>;
+
+export function StartApply(arg1:application.ApplyRequest):Promise<application.ActionReply>;
 
 export function StartExecution(arg1:application.ExecutionRequest):Promise<application.ActionReply>;
 

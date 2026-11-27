@@ -72,10 +72,13 @@ type TableMetadata struct {
 	ReadOnlyReason string        `json:"readOnlyReason"`
 }
 type TableColumn struct {
-	Name      string `json:"name"`
-	DataType  string `json:"dataType"`
-	Nullable  bool   `json:"nullable"`
-	Generated bool   `json:"generated"`
+	Name       string `json:"name"`
+	DataType   string `json:"dataType"`
+	Nullable   bool   `json:"nullable"`
+	Generated  bool   `json:"generated"`
+	Definition string `json:"-"`
+	Collation  string `json:"-"`
+	Extra      string `json:"-"`
 }
 type ExecutionRequest struct {
 	EditorID string `json:"editorID"`
@@ -87,4 +90,17 @@ type OperationView struct {
 	Status string       `json:"status"`
 	Result *QueryResult `json:"result"`
 	Error  *Failure     `json:"error"`
+}
+
+// Positions address cells in a server-owned inspection, never database rows.
+type DraftChange struct {
+	Row    int    `json:"row"`
+	Column int    `json:"column"`
+	Text   string `json:"text"`
+	Null   bool   `json:"null"`
+}
+
+type ApplyRequest struct {
+	InspectionID string        `json:"inspectionID"`
+	Changes      []DraftChange `json:"changes"`
 }

@@ -9,7 +9,9 @@ import (
 
 // App struct
 type App struct {
-	service *application.Service
+	service  *application.Service
+	profiles *application.ProfileStore
+	ctx      context.Context
 }
 
 // NewApp creates a new App application struct
@@ -19,7 +21,9 @@ func NewApp() *App {
 
 // startup composes the backend with the desktop lifetime context.
 func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
 	a.service = application.NewService(ctx)
+	a.profiles = application.NewProfileStore()
 }
 
 func (a *App) shutdown(context.Context) { a.service.Shutdown() }
@@ -71,4 +75,8 @@ func (a *App) CancelOperation(id string) application.ActionReply {
 }
 func (a *App) ReleaseOperation(id string) application.ActionReply {
 	return a.service.ReleaseOperation(id)
+}
+
+func (a *App) StartApply(req application.ApplyRequest) application.ActionReply {
+	return a.service.StartApply(req)
 }

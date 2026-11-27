@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, r
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import DraftReview from './components/DraftReview.vue'
+import { application } from '../wailsjs/go/models'
 import { pendingRows, stageDraft, type Drafts } from './features/table-drafts'
 import {
   db,
@@ -29,6 +30,8 @@ interface Tab {
   result?: Result
   error?: Failure
   busy: boolean
+  applying?: boolean
+  applyNotice?: string
   lost: boolean
   operation: string
   generation: number
@@ -54,6 +57,12 @@ const activeTab = computed(() =>
 )
 const manager = ref(true)
 const connectionBusy = ref(false)
+const profilesLoading = ref(false)
+const profilesError = ref('')
+const profiles = ref<application.SavedProfile[]>([])
+const profileID = ref('')
+const rememberPassword = ref(false)
+const connectionForm = ref<HTMLFormElement>()
 const connectionError = ref('')
 const connectionSuccess = ref('')
 const openingTab = ref(false)
@@ -61,20 +70,23 @@ const disconnecting = ref(false)
 const confirm = ref<{ title: string; body: string; action: () => void }>()
 const reviewing = ref<Tab>()
 function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: string, isNull: boolean) {
-  if (!tab.result || tab.busy) return
+  if (!tab.result || tab.busy || tab.error?.outcomeUnknown) return
   try {
     tab.drafts = stageDraft(tab.result, tab.drafts, row, col, text, isNull)
     w.error = ''
   } catch (error) { w.error = message(error) }
 }
 function discardDrafts(tab: Tab) {
-  confirm.value = { title: 'Discard local drafts?', body: 'This removes the active table tab’s local changes. The database has not been changed.', action: () => { tab.drafts = {} } }
+  if (tab.busy) return
+  confirm.value = { title: 'Discard local drafts?', body: 'This removes the active table tab’s local drafts.', action: () => { tab.drafts = {} } }
 }
 function refreshTable(w: Workspace, tab: Tab) {
+  if (tab.busy) return
+  tab.applyNotice = undefined
   if (!pendingRows(tab.drafts)) { void run(w, tab); return }
   confirm.value = { title: 'Discard drafts and refresh?', body: 'Refreshing replaces this preview and discards its local drafts. Keep working to retain them.', action: () => { tab.drafts = {}; void run(w, tab) } }
 }
-const form = reactive<Config>({
+const blankConnection: Config = {
   name: '',
   host: '127.0.0.1',
   port: 3306,
@@ -82,7 +94,17 @@ const form = reactive<Config>({
   password: '',
   database: '',
   tls: true,
+}
+const form = reactive<Config>({ ...blankConnection })
+const savedProfile = computed(() => profiles.value.find((profile) => profile.id === profileID.value))
+const matchesSavedProfile = computed(() => {
+  const saved = savedProfile.value?.connection
+  return Boolean(saved && saved.name === form.name && saved.host === form.host &&
+    saved.port === form.port && saved.user === form.user && saved.database === form.database &&
+    saved.tls === form.tls)
 })
+const useSavedPassword = computed(() => matchesSavedProfile.value &&
+  Boolean(savedProfile.value?.passwordSaved && rememberPassword.value && !form.password))
 const filteredTables = computed(
   () =>
     workspace.value?.tables.filter((t) =>
@@ -97,7 +119,96 @@ let alive = true
 let sqlNumber = 0
 const bridgeAvailable = Boolean((window as unknown as { go?: unknown }).go)
 
+async function loadProfiles() {
+  if (!bridgeAvailable) return
+  profilesLoading.value = true
+  profilesError.value = ''
+  try {
+    profiles.value = checked(await db.ListProfiles()).profiles ?? []
+  } catch (error) {
+    profilesError.value = message(error)
+  } finally {
+    profilesLoading.value = false
+  }
+}
+function selectProfile(id: string) {
+  profileID.value = id
+  const profile = savedProfile.value
+  Object.assign(form, blankConnection, profile?.connection)
+  rememberPassword.value = Boolean(profile?.passwordSaved)
+  connectionError.value = ''
+  connectionSuccess.value = ''
+}
+function updateProfile(profile: application.SavedProfile) {
+  const index = profiles.value.findIndex((p) => p.id === profile.id)
+  if (index < 0) profiles.value.push(profile)
+  else profiles.value[index] = profile
+  selectProfile(profile.id)
+}
+async function withProfiles(action: () => Promise<void>) {
+  if (connectionBusy.value) return
+  connectionBusy.value = true
+  connectionError.value = ''
+  connectionSuccess.value = ''
+  try {
+    await action()
+  } catch (error) {
+    connectionError.value = message(error)
+  } finally {
+    connectionBusy.value = false
+  }
+}
+async function saveProfile() {
+  if (!connectionForm.value?.reportValidity()) return
+  await withProfiles(async () => {
+    const { password, ...connection } = form
+    const passwordMode = !rememberPassword.value ? 'forget' : password ? 'remember' : 'keep'
+    if (rememberPassword.value && !password && !savedProfile.value?.passwordSaved) {
+      throw new Error('Enter a password to remember it.')
+    }
+    const reply = await db.SaveProfile(new application.SaveProfileRequest({
+      id: profileID.value, connection, passwordMode, password: passwordMode === 'remember' ? password : '',
+    }))
+    if (reply.profile) {
+      updateProfile(reply.profile)
+      if (!rememberPassword.value || reply.error) form.password = password
+    }
+    checked(reply)
+    connectionSuccess.value = 'Connection saved.'
+  })
+}
+async function importProfile() {
+  await withProfiles(async () => {
+    const reply = checked(await db.ImportProfile())
+    if (reply.cancelled) return
+    if (!reply.profile) throw new Error('The connection file did not contain a profile.')
+    updateProfile(reply.profile)
+    connectionSuccess.value = 'Connection imported. Review the settings and enter your password.'
+  })
+}
+async function exportProfile() {
+  if (!profileID.value) return
+  await withProfiles(async () => {
+    const reply = checked(await db.ExportProfile(profileID.value))
+    if (!reply.cancelled) connectionSuccess.value = 'Connection settings exported without a password.'
+  })
+}
+function requestDeleteProfile() {
+  const profile = savedProfile.value
+  if (!profile) return
+  confirm.value = {
+    title: `Delete ${profile.connection.name}?`,
+    body: 'This removes the saved connection and its stored password from this device.',
+    action: () => void withProfiles(async () => {
+      checked(await db.DeleteProfile(profile.id))
+      profiles.value = profiles.value.filter((p) => p.id !== profile.id)
+      selectProfile('')
+      connectionSuccess.value = 'Saved connection deleted.'
+    }),
+  }
+}
 function preset(engine: 'mariadb' | 'mysql') {
+  selectProfile('')
   Object.assign(form, {
     name: engine === 'mariadb' ? 'Local MariaDB' : 'Local MySQL',
     host: '127.0.0.1',
@@ -116,8 +227,13 @@ async function connect(testOnly: boolean) {
   connectionError.value = ''
   connectionSuccess.value = ''
   try {
+    if (rememberPassword.value && savedProfile.value?.passwordSaved && !form.password && !useSavedPassword.value) {
+      throw new Error('Save the updated settings or enter a temporary password to connect.')
+    }
     const reply = checked(
-      await (testOnly ? db.TestConnection({ ...form }) : db.Connect({ ...form })),
+      await (useSavedPassword.value
+        ? db.ConnectSaved(profileID.value, savedProfile.value!.connection, testOnly)
+        : testOnly ? db.TestConnection({ ...form }) : db.Connect({ ...form })),
     )
     if (!reply.connection) throw new Error('The server did not return a connection.')
     if (testOnly) {
@@ -293,6 +409,55 @@ async function run(w: Workspace, tab: Tab) {
     if (generation === tab.generation) tab.busy = false
   }
 }
+function canApply(tab: Tab) {
+  return tab.kind === 'table' && !tab.busy && !tab.error?.outcomeUnknown &&
+    Boolean(tab.operation && pendingRows(tab.drafts))
+}
+async function applyDrafts(w: Workspace, tab: Tab) {
+  if (!canApply(tab) || disconnecting.value) return
+  tab.applying = true
+  tab.busy = true
+  tab.error = undefined
+  tab.applyNotice = undefined
+  let applyID = ''
+  let applied = false
+  try {
+    const reply = checked(await db.StartApply(new application.ApplyRequest({
+      inspectionID: tab.operation,
+      changes: Object.values(tab.drafts).map(({ row, col, value }) => ({
+        row, column: col, text: value.value, null: value.kind === 'null',
+      })),
+    })))
+    applyID = reply.id
+    while (alive && w.tabs.includes(tab)) {
+      const operation = await db.GetOperation(applyID)
+      if (operation.status === 'succeeded' && operation.result) {
+        tab.drafts = {}
+        tab.applyNotice = `Changes applied to ${operation.result.affectedRows} ${operation.result.affectedRows === '1' ? 'row' : 'rows'}.`
+        applied = true
+        break
+      }
+      if (operation.status !== 'running') {
+        if (!operation.error || operation.error.code === 'expired') throw new Error('The apply result is unavailable.')
+        tab.error = operation.error
+        break
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    }
+  } catch (error) {
+    tab.error = error instanceof DatabaseError ? error.details : {
+      code: 'apply_unknown',
+      message: 'Apply could not be confirmed. Drafts are retained. Inspect the server before making further changes.',
+      sessionLost: false,
+      outcomeUnknown: true,
+    }
+  } finally {
+    if (applyID) await db.ReleaseOperation(applyID).catch(() => {})
+    tab.applying = false
+    tab.busy = false
+  }
+  if (applied && alive && w.tabs.includes(tab)) await run(w, tab)
+}
 async function cancel(tab: Tab) {
   try {
     checked(await db.CancelOperation(tab.operation))
@@ -302,13 +467,14 @@ async function cancel(tab: Tab) {
   }
 }
 function requestClose(w: Workspace, tab: Tab) {
+  if (tab.applying) return
   const action = () => {
     void closeTab(w, tab)
   }
   if (tab.busy || tab.kind === 'sql' || pendingRows(tab.drafts))
     confirm.value = {
       title: `Close ${tab.title}?`,
-      body: pendingRows(tab.drafts) ? 'This discards this table tab’s local drafts. No draft changes have been written to the database.' : tab.busy
+      body: pendingRows(tab.drafts) ? 'This discards this table tab’s local drafts.' : tab.busy
         ? 'This cancels running work and closes the session. A write may already have executed.'
         : 'SQL text is kept in memory only and will be discarded when this tab closes.',
       action,
@@ -327,6 +493,7 @@ async function closeTab(w: Workspace, tab: Tab) {
   }
 }
 function requestDisconnect(w: Workspace) {
+  if (w.tabs.some((tab) => tab.applying)) return
   confirm.value = {
     title: `Disconnect ${w.connection.name}?`,
     body: 'This closes all tabs, discards their SQL text and local table drafts, and cancels running work. Nothing is saved to disk.',
@@ -356,10 +523,18 @@ function acceptConfirm() {
   action?.()
 }
 function keydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault()
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    if (!event.repeat && !event.isComposing && !confirm.value && !reviewing.value &&
+        !manager.value && workspace.value && activeTab.value)
+      void applyDrafts(workspace.value, activeTab.value)
+  }
   if (event.key === 'Escape') confirm.value = undefined
 }
-onMounted(() => window.addEventListener('keydown', keydown))
+onMounted(() => {
+  window.addEventListener('keydown', keydown)
+  void loadProfiles()
+})
 onBeforeUnmount(() => {
   alive = false
   window.removeEventListener('keydown', keydown)
@@ -410,7 +585,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="intro-note">
           <span>◇</span>
-          <p>Passwords stay in memory.<br />Saved connections are coming later.</p>
+          <p>Saved passwords use this device’s system password store.</p>
         </div>
       </aside>
       <section class="connection-card">
@@ -424,7 +599,21 @@ onBeforeUnmount(() => {
           ><button :disabled="connectionBusy" @click="preset('mariadb')">MariaDB :13306</button
           ><button :disabled="connectionBusy" @click="preset('mysql')">MySQL :13307</button>
         </div>
-        <form @submit.prevent="connect(false)">
+        <div class="profile-picker">
+          <label>
+            Saved connection
+            <select :value="profileID" :disabled="connectionBusy || profilesLoading"
+              @change="selectProfile(($event.target as HTMLSelectElement).value)">
+              <option value="">{{ profilesLoading ? 'Loading saved connections…' : 'New connection' }}</option>
+              <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.connection.name }}</option>
+            </select>
+          </label>
+          <button :disabled="connectionBusy || profilesLoading || !bridgeAvailable" @click="importProfile">Import…</button>
+        </div>
+        <p v-if="profilesError" class="banner error" role="alert">
+          {{ profilesError }} <button :disabled="profilesLoading" @click="loadProfiles">Reload</button>
+        </p>
+        <form ref="connectionForm" @submit.prevent="connect(false)">
           <fieldset :disabled="connectionBusy">
             <label
               >Connection name
@@ -449,6 +638,7 @@ onBeforeUnmount(() => {
               ><label
                 >Password
                 <input v-model="form.password" type="password" maxlength="4096" autocomplete="off"
+                  :placeholder="useSavedPassword ? 'Saved password' : undefined"
               /></label>
             </div>
             <label
@@ -462,9 +652,13 @@ onBeforeUnmount(() => {
             <label class="checkbox-label"
               ><input v-model="form.tls" type="checkbox" /><span
                 >Use verified TLS
-                <small>Requires a server certificate trusted by Windows.</small></span
+                <small>Requires a server certificate trusted by this device.</small></span
               ></label
             >
+            <label class="checkbox-label">
+              <input v-model="rememberPassword" type="checkbox" />
+              <span>Remember password <small>Used when you save the connection.</small></span>
+            </label>
           </fieldset>
           <p v-if="!bridgeAvailable" class="banner error" role="alert">
             Open Querylight with wails dev or the desktop executable to connect.
@@ -473,6 +667,11 @@ onBeforeUnmount(() => {
           <p v-if="connectionSuccess" class="banner success" role="status">
             {{ connectionSuccess }}
           </p>
+          <div class="profile-actions">
+            <button type="button" :disabled="connectionBusy || profilesLoading || !bridgeAvailable" @click="saveProfile">Save Connection</button>
+            <button v-if="savedProfile" type="button" :disabled="connectionBusy || !matchesSavedProfile" @click="exportProfile">Export…</button>
+            <button v-if="savedProfile" type="button" :disabled="connectionBusy" @click="requestDeleteProfile">Delete Saved Connection</button>
+          </div>
           <div class="form-actions">
             <button
               type="button"
@@ -539,7 +738,7 @@ onBeforeUnmount(() => {
         <div class="explorer-footer">
           <strong>{{ workspace.connection.name }}</strong
           ><small>{{ workspace.connection.address }}</small
-          ><button :disabled="disconnecting" @click="requestDisconnect(workspace)">
+          ><button :disabled="disconnecting || workspace.tabs.some((tab) => tab.applying)" @click="requestDisconnect(workspace)">
             Disconnect
           </button>
         </div>
@@ -590,7 +789,8 @@ onBeforeUnmount(() => {
                 ><span class="breadcrumb"> / </span>{{ activeTab.table }}</span
               ></span
             ><span class="context-hint">{{
-              activeTab.kind === 'table' ? 'READ-ONLY PREVIEW' : 'DEDICATED SQL SESSION'
+              activeTab.kind === 'sql' ? 'DEDICATED SQL SESSION'
+                : activeTab.result?.table?.editCandidate ? 'TEXT DRAFTS' : 'READ-ONLY PREVIEW'
             }}</span>
           </div>
           <template v-if="activeTab.kind === 'sql'"
@@ -633,18 +833,19 @@ onBeforeUnmount(() => {
           </template>
           <div v-else class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
-            ><span>{{ activeTab.result?.table?.editCandidate ? 'Text drafts only · Apply Changes not available yet.' : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
+            ><span>{{ activeTab.result?.table?.editCandidate ? 'Queue text changes, then apply them together.' : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
             ><button
-              v-if="activeTab.busy"
+              v-if="activeTab.busy && !activeTab.applying"
               :disabled="!activeTab.operation"
               @click="cancel(activeTab)"
             >
               Cancel</button
-            ><button v-else @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
+            ><button v-else :disabled="activeTab.applying" @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
           </div>
           <div class="results-header">
             <strong>{{ activeTab.kind === 'table' ? 'Data' : 'Results' }}</strong
-            ><span v-if="activeTab.busy" role="status">Running… · 30-second timeout</span
+            ><span v-if="activeTab.applying" role="status">Applying changes…</span
+            ><span v-else-if="activeTab.busy" role="status">Running… · 30-second timeout</span
             ><span v-else-if="activeTab.result"
               >{{
                 activeTab.result.affectedRows !== ''
@@ -657,6 +858,7 @@ onBeforeUnmount(() => {
               >Result limit reached</span
             >
           </div>
+          <p v-if="activeTab.applyNotice" class="result-notice" role="status">{{ activeTab.applyNotice }}</p>
           <p v-if="activeTab.error" class="banner error" role="alert">
             {{ activeTab.error.message
             }}<button v-if="activeTab.lost" @click="newSQL()">New SQL session</button>
@@ -672,6 +874,7 @@ onBeforeUnmount(() => {
             :key="`${activeTab.id}-${activeTab.generation}`"
             :result="activeTab.result"
             :drafts="activeTab.drafts"
+            :draft-disabled="activeTab.busy || Boolean(activeTab.error?.outcomeUnknown)"
             @draft="(row, col, text, isNull) => queueDraft(workspace!, activeTab!, row, col, text, isNull)"
           />
           <div v-else class="empty-state">
@@ -698,10 +901,10 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <div v-if="activeTab.kind === 'table' && pendingRows(activeTab.drafts)" class="draft-bar">
-            <span role="status">{{ pendingRows(activeTab.drafts) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells · local only</span>
-            <button @click="reviewing = activeTab">Review Changes</button>
-            <button @click="discardDrafts(activeTab)">Discard Changes</button>
-            <button disabled title="Transactional apply is not implemented yet">Apply Changes (unavailable)</button>
+            <span role="status">{{ pendingRows(activeTab.drafts) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells</span>
+            <button :disabled="activeTab.busy" @click="reviewing = activeTab">Review Changes</button>
+            <button :disabled="activeTab.busy || activeTab.error?.outcomeUnknown" @click="discardDrafts(activeTab)">Discard Changes</button>
+            <button class="primary" :disabled="!canApply(activeTab)" @click="applyDrafts(workspace, activeTab)">Apply Changes</button>
           </div>
         </template>
         <div v-else class="empty-state">
@@ -734,6 +937,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.profile-picker { display: flex; align-items: end; gap: 10px; margin: 0 0 14px; }
+.profile-picker label { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.profile-picker select { width: 100%; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .draft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--panel); }
 .draft-bar span { flex: 1; font-size: 12px; }
 </style>

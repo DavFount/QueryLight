@@ -3,8 +3,11 @@ module querylight
 go 1.25.0
 
 require (
+	github.com/danieljoos/wincred v1.2.2
 	github.com/go-sql-driver/mysql v1.9.3
+	github.com/gofrs/flock v0.12.1
 	github.com/google/uuid v1.6.0
+	github.com/keybase/go-keychain v0.0.1
 	github.com/wailsapp/wails/v2 v2.16.0
 )
 

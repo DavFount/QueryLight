@@ -5,7 +5,7 @@ import type { application } from '../../wailsjs/go/models'
 import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { draftKey, draftReason, stageDraft, type Drafts } from '../features/table-drafts'
 
-const props = defineProps<{ result: application.QueryResult; drafts?: Drafts }>()
+const props = defineProps<{ result: application.QueryResult; drafts?: Drafts; draftDisabled?: boolean }>()
 const emit = defineEmits<{ draft: [row: number, col: number, text: string, isNull: boolean] }>()
 const editing = ref(false)
 const draftText = ref('')
@@ -17,14 +17,14 @@ function visibleCell(row: number, col: number) {
   return props.drafts?.[draftKey(row, col)]?.value ?? props.result.rows[row][col]
 }
 function edit() {
-  if (!cell.value || reason.value) return
+  if (!cell.value || reason.value || props.draftDisabled) return
   draftText.value = cell.value.kind === 'null' ? '' : cell.value.value
   draftNull.value = cell.value.kind === 'null'
   editing.value = true
   draftError.value = ''
 }
 function stage() {
-  if (!selected.value) return
+  if (!selected.value || props.draftDisabled) return
   try { stageDraft(props.result, props.drafts ?? {}, selected.value.row, selected.value.col, draftText.value, draftNull.value) }
   catch (error) { draftError.value = error instanceof Error ? error.message : 'Invalid draft.'; return }
   emit('draft', selected.value.row, selected.value.col, draftText.value, draftNull.value)
@@ -206,7 +206,7 @@ watch(
               · base64</span
             ></span
           ><button :disabled="cell.unavailable" @click="copy">Copy value</button
-          ><button v-if="result.table?.editCandidate" :disabled="Boolean(reason)" :title="reason || 'Change a local draft; no database write'" @click="edit">Edit local draft</button
+          ><button v-if="result.table?.editCandidate" :disabled="Boolean(reason) || draftDisabled" :title="reason || 'Change a local draft; no database write'" @click="edit">Edit local draft</button
           ><button aria-label="Close value inspector" @click="selected = undefined">×</button>
         </div>
         <form v-if="editing" class="draft-editor" @submit.prevent="stage">

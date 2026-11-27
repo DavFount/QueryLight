@@ -7,6 +7,9 @@ async function bridge(page: Page) {
     let next = 0
     const operations = new Map<string, any>()
     const editors = new Map<string, string>()
+    const savedLabels = new Map<number, string>()
+    const profiles = new Map<string, any>()
+    let exported: any
     const cell = (value: string, kind = 'text') => ({
       kind,
       value,
@@ -23,7 +26,7 @@ async function bridge(page: Page) {
       columns: [column('id', 'INT'), column('label')],
       rows: Array.from({ length: count }, (_, i) => [
         cell(String(i + 1), 'integer'),
-        cell(`Synthetic row ${i + 1}`),
+        cell(savedLabels.get(i) ?? `Synthetic row ${i + 1}`),
       ]),
       truncated: count === 500,
       notice: '',
@@ -49,6 +52,28 @@ async function bridge(page: Page) {
       return { id, error: null }
     }
     const App = {
+      ListProfiles: async () => ({ profiles: [...profiles.values()], error: null }),
+      SaveProfile: async (req: any) => {
+        const id = req.id || `profile-${++next}`
+        const profile = { id, connection: req.connection, passwordSaved: req.passwordMode === 'remember' }
+        profiles.set(id, profile)
+        return { profile, error: null }
+      },
+      DeleteProfile: async (id: string) => {
+        profiles.delete(id)
+        return { error: null }
+      },
+      ExportProfile: async (id: string) => {
+        exported = profiles.get(id)?.connection
+        return { cancelled: false, error: null }
+      },
+      ImportProfile: async () => {
+        const id = `profile-${++next}`
+        const profile = { id, connection: { ...exported, name: 'Imported connection' }, passwordSaved: false }
+        profiles.set(id, profile)
+        return { profile, error: null }
+      },
+      ConnectSaved: async (id: string) => ({ connection: connection(profiles.get(id).connection), error: null }),
       TestConnection: async (cfg: any) => ({ connection: connection(cfg), error: null }),
       Connect: async (cfg: any) =>
         cfg.password === 'bad'
@@ -121,8 +146,23 @@ async function bridge(page: Page) {
             { name: 'id', dataType: 'int', nullable: false, generated: false },
             { name: 'label', dataType: 'varchar', nullable: true, generated: false },
           ], editCandidate: true,
-            readOnlyReason: 'Queued editing is not implemented yet; this preview is read-only.' },
+            readOnlyReason: '' },
         })
+      },
+      StartApply: async (req: any) => {
+        const state = window as any
+        state.__applies = (state.__applies ?? 0) + 1
+        if (state.__applyError) {
+          const unknown = state.__applyError === 'unknown'
+          const { id } = start(null)
+          operations.set(id, { id, status: 'failed', error: {
+            code: unknown ? 'commit_unknown' : 'conflict', outcomeUnknown: unknown, sessionLost: false,
+            message: unknown ? 'Commit could not be confirmed.' : 'Preview row 1 was changed.',
+          } })
+          return { id, error: null }
+        }
+        for (const change of req.changes) savedLabels.set(change.row, change.text)
+        return start({ ...rows(0), affectedRows: String(req.changes.length) })
       },
       StartExecution: async (req: any) => {
         ;(window as any).__executions = ((window as any).__executions ?? 0) + 1
@@ -184,6 +224,28 @@ test('connection manager layout', async ({ page }) => {
   await page.screenshot({ path: 'test-results/connection-manager.png', fullPage: true })
 })
 
+test('save a profile, export it, and import a password-free copy', async ({ page }) => {
+  await page.getByRole('button', { name: 'MariaDB :13306' }).click()
+  await page.getByRole('checkbox', { name: /Remember password/ }).check()
+  await page.getByRole('button', { name: 'Save Connection', exact: true }).click()
+  await expect(page.getByText('Connection saved.')).toBeVisible()
+  const password = page.getByLabel('Password', { exact: true })
+  await expect(password).toHaveValue('')
+  await expect(password).toHaveAttribute('placeholder', 'Saved password')
+  await page.getByRole('button', { name: 'Export…', exact: true }).click()
+  await expect(page.getByText('Connection settings exported without a password.')).toBeVisible()
+  await page.getByRole('button', { name: 'Import…', exact: true }).click()
+  await expect(page.getByText('Connection imported.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Connection name' })).toHaveValue('Imported connection')
+  await expect(page.getByRole('checkbox', { name: /Remember password/ })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Delete Saved Connection', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText('Saved connection deleted.')).toBeVisible()
+  await page.getByLabel('Saved connection').selectOption({ label: 'Local MariaDB' })
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /SQL 1/ })).toBeVisible()
+})
+
 test('local drafts retain changes across tabs, review and guard refresh without SQL execution', async ({ page }) => {
   await connect(page)
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
@@ -194,15 +256,15 @@ test('local drafts retain changes across tabs, review and guard refresh without 
   await expect(page.locator('.draft-bar')).toContainText('1 pending rows · 1 changed cells')
   await expect(page.locator('.grid-cell.changed')).toHaveCount(1)
   await page.screenshot({ path: 'test-results/local-drafts.png', fullPage: true })
-  await expect(page.getByRole('button', { name: 'Apply Changes (unavailable)' })).toBeDisabled()
-  await page.keyboard.press('Control+s')
-  expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
+  await expect(page.getByRole('button', { name: 'Apply Changes', exact: true })).toBeEnabled()
+  expect(await page.evaluate(() => (window as any).__applies ?? 0)).toBe(0)
   await page.getByRole('tab', { name: /SQL 1/ }).click()
   await page.getByRole('tab', { name: /grid_rows/ }).click()
   await expect(page.locator('.draft-bar')).toContainText('1 changed cells')
   await page.getByRole('button', { name: 'Review Changes' }).click()
   await expect(page.getByRole('dialog')).toContainText('Synthetic row 1')
   await expect(page.getByRole('dialog')).toContainText('Draft only 雪')
+  await expect(page.getByRole('dialog')).toContainText('1 pending row · 1 changed cell')
   await page.getByRole('button', { name: 'Back to table' }).click()
   await page.getByRole('button', { name: '↻ Refresh', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('discards its local drafts')
@@ -219,6 +281,39 @@ test('local drafts retain changes across tabs, review and guard refresh without 
   await expect(page.locator('.draft-bar')).toHaveCount(0)
   await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
   expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
+})
+
+test('applies the active table by button and shortcut, preserving drafts on failures', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  const draft = async (original: string, value: string) => {
+    await page.getByRole('gridcell', { name: original, exact: true }).click()
+    await page.getByRole('button', { name: 'Edit local draft' }).click()
+    await page.getByRole('textbox', { name: 'Draft value' }).fill(value)
+    await page.getByRole('button', { name: 'Queue draft' }).click()
+  }
+  await draft('Synthetic row 1', 'Applied draft')
+  const apply = page.getByRole('button', { name: 'Apply Changes', exact: true })
+  await page.getByRole('tab', { name: /SQL 1/ }).click()
+  await page.keyboard.press('Control+s')
+  expect(await page.evaluate(() => (window as any).__applies ?? 0)).toBe(0)
+  await page.getByRole('tab', { name: /grid_rows/ }).click()
+  await page.evaluate(() => { (window as any).__applyError = 'conflict' })
+  await apply.click()
+  await expect(page.getByRole('alert')).toContainText('Preview row 1 was changed.')
+  await expect(page.locator('.draft-bar')).toContainText('1 changed cells')
+  await page.evaluate(() => { (window as any).__applyError = '' })
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect(page.getByText('Changes applied to 1 row.')).toBeVisible()
+  await expect(page.locator('.draft-bar')).toHaveCount(0)
+  await draft('Applied draft', 'Unconfirmed draft')
+  await page.evaluate(() => { (window as any).__applyError = 'unknown' })
+  await apply.click()
+  await expect(page.getByRole('alert')).toContainText('Commit could not be confirmed.')
+  await expect(apply).toBeDisabled()
+  await expect(page.locator('.draft-bar')).toContainText('1 changed cells')
+  await page.keyboard.press('Meta+s')
+  expect(await page.evaluate(() => (window as any).__applies)).toBe(3)
 })
 
 test('opening SQL retains the requested database when explorer selection changes', async ({ page }) => {
@@ -254,7 +349,7 @@ test('connection feedback, SQL execution and cancellation preserve text', async 
   await expect(page.getByText('2 rows fetched')).toBeVisible()
   const editor = page.getByRole('textbox', { name: 'SQL statement' })
   await editor.fill('SELECT SLEEP(15);')
-  await editor.press('Control+Enter')
+  await editor.press('ControlOrMeta+Enter')
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('A write may have executed')
@@ -269,7 +364,8 @@ test('virtualizes rows and columns and inspects exact values', async ({ page }) 
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
   await expect(page.getByRole('grid')).toBeVisible()
   await expect(page.getByText('Result limit reached')).toBeVisible()
-  await expect(page.locator('.table-toolbar')).toContainText('Apply Changes not available yet')
+  await expect(page.locator('.table-toolbar')).toContainText('Queue text changes')
+  await expect(page.getByText('TEXT DRAFTS', { exact: true })).toBeVisible()
   expect(await page.getByRole('gridcell').count()).toBeLessThan(100)
   await page.locator('.grid-scroll').evaluate((el) => {
     el.scrollTop = el.scrollHeight

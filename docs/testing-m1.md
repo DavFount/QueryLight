@@ -1,6 +1,6 @@
 # First workflow: desktop test checklist
 
-This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Drafts cannot be applied yet; Ctrl+S application, saved connections, history, pagination, and manual transaction controls remain unimplemented. Explicit SQL can modify data; use only the disposable fixtures below.
+This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Text/NULL drafts can be applied. History, pagination, and manual transaction controls remain pending. Explicit SQL can modify data; use only the disposable fixtures below.
 
 ## Start
 
@@ -46,7 +46,9 @@ Repeat on both local presets. These steps do not apply drafts to the database.
 - [ ] Primary keys, numbers, temporal/JSON/binary/generated and unavailable values cannot be drafted. Keyless tables and SQL results remain read-only. large_cells must not offer editing its unavailable payload.
 - [ ] Queue a draft, switch SQL/table tabs, switch connections, and change explorer database. Return to the original table tab; its queued draft remains. Inspector input must be queued before switching.
 - [ ] Try Refresh, Close table, and Disconnect with a queued draft. Keep working preserves it. Explicitly confirm discard/refresh and verify only that tab’s drafts are removed.
-- [ ] Apply Changes remains disabled. Ctrl+S must not execute SQL, apply, or clear drafts. From a separate SQL tab, `SELECT label FROM querylight_test.grid_rows WHERE id=1;` still returns `Synthetic row 1` while its table draft is present.
+- [ ] Before applying, use a separate SQL tab to verify that `SELECT label FROM querylight_test.grid_rows WHERE id=1;` still returns `Synthetic row 1` while its table draft is present.
+- [ ] Select the table tab and click Apply Changes. Verify that success clears the drafts and refreshes the table with the stored text. Repeat with Ctrl+S on Windows or Cmd+S on macOS. Changing the active tab must leave its neighbor’s drafts intact.
+- [ ] Change a drafted cell directly using a separate SQL tab against the disposable fixture. Apply from the table tab and verify that it reports a conflict and preserves the drafts.
 - [ ] Close all SQL tabs while retaining a table draft, then close the native window. In the Windows Yes/No dialog, No preserves the draft and Yes exits without requiring disconnect. No must be the default selection. Open connections conservatively prompt even with no drafts.
 - [ ] Discard Changes asks for confirmation, restores fetched values, and clears counts. Restart does not recover drafts; nothing is persisted.
 
@@ -55,6 +57,9 @@ Limits: 256 KiB UTF-8 per draft cell, 256 changed cells, 1 MiB serialized drafts
 Local-draft verification (2026-10-15): frontend typecheck/build, Go unit tests/vet, live regression on MariaDB 11.4.12-MariaDB-ubu2404 and MySQL 8.4.11, twelve Playwright tests, and Windows Wails packaging passed. Three draft-model tests cover coalescing/original retention, NULL/empty, unsupported values, key availability, Unicode and bounds. The new Edge workflow test covers local changes, tab retention, review/discard, refresh/close/disconnect guards, disabled Apply, and Ctrl+S making no StartExecution calls. Browser screenshot inspected at 1280×820. Live Go tests validate the backend, not frontend draft interactions; the manual steps above remain pending, including unchanged server values and native close behavior.
 
 Native-close bug reported and fixed (2026-10-15): Windows showed Yes/No, but the guard compared the result against a custom caption, preventing exit even after Yes. Wails' installed Windows implementation confirms native canonical responses. The guard now accepts only Yes and defaults to No. Frontend build, Go tests (including native dialog response/default regressions), go vet, Windows packaging, and diff checks passed. Desktop retest of Yes/No with an open connection remains pending; database/browser suites were not repeated for this dialog-only follow-up.
+
+
+Transactional apply verification (2026-11-27): frontend build, Go tests and vet, 13 Chrome browser checks with a mocked bridge, and the arm64 macOS Wails build passed. Live tests on MariaDB 11.4.12-MariaDB-ubu2404 and MySQL 8.4.11 cover NULL versus empty text, composite keys with boundary unsigned BIGINT and binary values, concurrent case-only edits, schema drift, rollback on constraint failure, and rejection of text normalization. A fault injected at the driver boundary after each engine committed verifies uncertainty reporting and duplicate-apply prevention. The user confirmed a native macOS smoke test of applying a text draft on the local MariaDB fixture. macOS screenshots also confirm the conflict banner and retained draft in Review Changes after a competing update. Native Apply Changes on Windows remains open.
 
 ## SQL editor
 
@@ -104,7 +109,7 @@ User desktop evidence, 2026-10-15: Rows-mode `DO 1` displays the already-execute
 
 Follow-up on this PC: elevated Docker inspection confirmed both fixture services healthy (the earlier API denial was sandbox access). Live integration was rerun successfully on MariaDB 11.4.12-MariaDB-ubu2404 and MySQL 8.4.11, including the new primary-key/column metadata and keyless read-only checks. Unit checks and go vet passed for the table metadata foundation. Views/non-InnoDB structural rejection has unit coverage; live view/generated-column/nontransactional editing fixtures and all actual draft application remain future work.
 
-Table metadata delivery checks: frontend typecheck/build, all eight Edge mock tests, and Windows `wails build` also passed. Wails regenerated the DTO bindings; its generated models contain whitespace-only lines reported by `git diff --check`. These were left generator-owned per contributor instructions. User desktop screenshots confirm the new read-only explanations and successful previews on both engines: grid_rows fetched 500 rows (MariaDB 20 ms, MySQL 24 ms); the keyless identifier fixture fetched one row (MariaDB 12 ms, MySQL 16 ms). These displayed query durations are not scrolling or overall UI performance measurements. Actual queued editing remains unimplemented.
+Table metadata delivery checks: frontend typecheck/build, all eight Edge mock tests, and Windows `wails build` also passed. Wails regenerated the DTO bindings; its generated models contain whitespace-only lines reported by `git diff --check`. These were left generator-owned per contributor instructions. User desktop screenshots confirm the new read-only explanations and successful previews on both engines: grid_rows fetched 500 rows (MariaDB 20 ms, MySQL 24 ms); the keyless identifier fixture fetched one row (MariaDB 12 ms, MySQL 16 ms). These displayed query durations are not scrolling or overall UI performance measurements. These results predate transactional apply.
 
 ## Automated verification
 
@@ -123,3 +128,17 @@ The tagged Go integration tests use only localhost fixture ports (including QUER
 Verified 2026-10-15: Go unit checks/vet, live integration on MariaDB 11.4.12 and MySQL 8.4.11, and six Edge UI tests passed. Manual WebView2 testing and trusted-certificate TLS fixtures remain pending. A race-detector run has not been performed.
 
 New-PC verification, 2026-10-15 (C:\projects\QueryLight): locked frontend dependency installation, frontend typecheck/build, Go unit tests, go vet, all eight Edge mock tests, and the Windows Wails package build passed. The two additional browser regressions cover database selection during editor creation and notices for zero-column results. Node reports v24.21.0 on this PC. Docker's Linux-engine API returned permission denied during inspection; live integration tests were not rerun here while Docker initializes. Earlier engine results above are historical evidence, not current-PC validation. Native cancellation, Statement writes, connection switching, clipboard, and window-close acceptance remain pending; user reports the UI, table loading, SELECT execution, and oversized-cell labeling work.
+
+For macOS browser regression checks with Google Chrome installed, run `QUERYLIGHT_BROWSER_CHANNEL=chrome npm run test:e2e --prefix frontend`. The default channel is Microsoft Edge. These checks mock the Wails bridge.
+
+
+## Saved connections and sharing
+
+User-confirmed on macOS with `wails dev` (2026-11-27): saved a connection with its password, exported it, deleted the saved profile, imported the file, and tested the connection after entering the password. After restarting the dev app, the saved profile reappeared and connected with the password field blank and the “Saved password” placeholder visible. Packaged-app verification and Windows Credential Manager runtime verification remain open.
+
+1. Select the disposable MariaDB or MySQL preset. Choose **Remember password**, then **Save Connection**. Quit and relaunch Querylight, select the profile, and connect with the password field blank.
+2. Export the selected connection to a fresh `.querylight-connection.json` file. Open it in a text editor and verify only connection settings are present.
+3. Import the file and verify it creates a new profile with a blank password field. Enter a password and connect explicitly. Delete the test profiles afterwards.
+4. To test recovery, remove the disposable profile’s vault item and try connecting with its saved password. Querylight should report the missing password and accept a temporary password or a replacement saved password.
+
+A disposable credential round-trip can also be run independently of the GUI with `QUERYLIGHT_TEST_SYSTEM_VAULT=1 go test -tags integration -v ./internal/credentials` on macOS. In PowerShell, set `$env:QUERYLIGHT_TEST_SYSTEM_VAULT = '1'` before running the same Go command.
