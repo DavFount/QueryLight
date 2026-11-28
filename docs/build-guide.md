@@ -225,7 +225,9 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Add versioned preferences and migration tests.
 - [ ] Add opt-in history with retention/deletion and sensitive-data controls.
 - [x] Add tab/disconnect/native-close guards for in-memory SQL and running work.
-- [ ] Add unsaved-query persistence/recovery.
+- [x] Add opt-in recovery for unsaved SQL. Go tests cover bounded checkpoints and deletion. Browser tests cover opt-in, restart, restore without execution, and discard.
+- [x] Verify the packaged macOS app lists a recovered draft after restart and restores it without execution after reconnecting to the MySQL fixture (user screenshots, 2026-11-27).
+- [x] Verify that turning recovery off clears saved copies across a native macOS restart (user-confirmed, 2026-11-27).
 - [ ] Verify no passwords or default SQL logging in settings/logs/history.
 
 ### M3 and distribution

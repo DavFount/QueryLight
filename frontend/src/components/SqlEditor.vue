@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
+import { Compartment, EditorState } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { sql, MySQL } from '@codemirror/lang-sql'
 import { oneDark } from '@codemirror/theme-one-dark'
 
-const props = defineProps<{ modelValue: string }>()
+const props = defineProps<{ modelValue: string; readOnly?: boolean }>()
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
   (event: 'run'): void
 }>()
 const host = ref<HTMLElement>()
 let editor: EditorView | undefined
+const editability = new Compartment()
 onMounted(() => {
   editor = new EditorView({
     parent: host.value,
     doc: props.modelValue,
     extensions: [
+      editability.of(EditorState.readOnly.of(Boolean(props.readOnly))),
       keymap.of([
         {
           key: 'Mod-Enter',
@@ -50,6 +53,9 @@ watch(
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } })
   },
 )
+watch(() => props.readOnly, (readOnly) => {
+  editor?.dispatch({ effects: editability.reconfigure(EditorState.readOnly.of(Boolean(readOnly))) })
+})
 onBeforeUnmount(() => editor?.destroy())
 </script>
 

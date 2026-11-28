@@ -24,7 +24,7 @@ Demonstrate responsive scrolling of a 500-row wide result on the recorded Window
 
 ## M2: daily-use persistence
 
-Saved connection metadata, optional OS-backed passwords, and password-free profile import/export are implemented. Verify native GUI persistence and sharing on macOS and Windows. General preferences, opt-in history with retention/deletion, and unsaved query recovery remain pending.
+Saved connection metadata, optional OS-backed passwords, and password-free profile import/export are implemented. Verify native GUI persistence and sharing on macOS and Windows. Opt-in SQL recovery stores unfinished editor text locally and restores it as editable text. General preferences and opt-in history with retention/deletion remain pending.
 
 ## M3: controlled editing
 

@@ -377,7 +377,7 @@ func readJSON(path string, maxBytes int64, target any) error {
 }
 
 func writeJSON(path string, value any) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".querylight-*")
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}

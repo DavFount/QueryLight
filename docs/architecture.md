@@ -12,6 +12,10 @@ Introduce packages as needed: `internal/application` for use cases/DTOs, `intern
 
 Proposed driver: database/sql + go-sql-driver/mysql, validated on both engines before adoption. No ORM. Build configuration through the driver's config API. Set connection/read/write timeouts; verify TLS and never silently downgrade it. Temporary passwords stay in memory. Saved passwords live in macOS Keychain or Windows Credential Manager. A versioned local profile file contains connection metadata, opaque IDs, and a password reference flag. Go binds each vault lookup to the profile ID, host, port, username, and TLS setting. Missing or inaccessible vault items leave the profile usable with a temporary password. A separate versioned import/export format permits only connection settings and assigns a fresh local ID on import. SQL history is sensitive, opt-in, and needs retention/deletion controls.
 
+## SQL recovery
+
+Recovery is disabled by default. Opt-in stores only edited SQL tab text, its server address, schema, run mode, and an opaque tab ID in a versioned, user-local file. The file contains plain SQL text. Go bounds each tab to 128 KiB and the inventory to 32 tabs and 1 MiB of SQL. Each successful checkpoint replaces the tab’s previous copy. Explicit tab close discards it. Disconnect flushes edited tabs before closing the workspace, and restart recovers the last successful checkpoint. Turning recovery off clears saved copies and invalidates queued writes from the previous opt-in. Restoration requires a matching connected server and available schema, and opens a fresh editor session without executing SQL.
+
 ## Session lifecycle
 
 A server profile is distinct from an editor session. Each editor owns a dedicated sql.Conn, serializing execution to preserve session variables and future transaction state. Metadata/table inspection uses separate connections. Bound sessions and concurrency. Future transactions belong to that same editor connection, with explicit begin/commit/rollback state; DDL can implicitly commit.

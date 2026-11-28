@@ -51,7 +51,28 @@ async function bridge(page: Page) {
       })
       return { id, error: null }
     }
+    const recovery = () => JSON.parse(sessionStorage.getItem('mock-recovery') ?? '{"epoch":"","drafts":[]}')
+    const saveRecovery = (state: any) => sessionStorage.setItem('mock-recovery', JSON.stringify(state))
     const App = {
+      ListRecovery: async () => ({ ...recovery(), error: null }),
+      SetRecoveryEnabled: async (enabled: boolean) => {
+        const state = enabled ? { epoch: 'test-epoch', drafts: [] } : { epoch: '', drafts: [] }
+        saveRecovery(state)
+        return { ...state, error: null }
+      },
+      CheckpointSQL: async (_epoch: string, draft: any) => {
+        const state = recovery()
+        state.drafts = state.drafts.filter((item: any) => item.id !== draft.id)
+        if (draft.sql.trim()) state.drafts.push(draft)
+        saveRecovery(state)
+        return { error: null }
+      },
+      DeleteSQLDraft: async (_epoch: string, id: string) => {
+        const state = recovery()
+        state.drafts = state.drafts.filter((item: any) => item.id !== id)
+        saveRecovery(state)
+        return { error: null }
+      },
       ListProfiles: async () => ({ profiles: [...profiles.values()], error: null }),
       SaveProfile: async (req: any) => {
         const id = req.id || `profile-${++next}`
@@ -222,6 +243,38 @@ test.beforeEach(async ({ page }) => {
 test('connection manager layout', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Make a connection' })).toBeVisible()
   await page.screenshot({ path: 'test-results/connection-manager.png', fullPage: true })
+})
+
+test('opt in to SQL recovery and restore text after restart without executing', async ({ page }) => {
+  const toggle = page.getByRole('checkbox', { name: 'Recover unfinished SQL tabs' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await connect(page)
+  const editor = page.getByRole('textbox', { name: 'SQL statement' })
+  const sql = "UPDATE grid_rows SET label = 'unfinished draft' WHERE id = 1;"
+  await page.getByLabel('Run as').selectOption('statement')
+  await editor.fill(sql)
+  await expect(page.getByText('Recovery copy saved', { exact: true })).toBeVisible()
+
+  await page.reload()
+  const restore = page.getByRole('button', { name: 'Restore SQL' })
+  await expect(restore).toBeDisabled()
+  await connect(page)
+  await page.getByRole('button', { name: 'Connections', exact: true }).click()
+  await restore.click()
+  await expect(editor).toHaveText(sql)
+  await expect(page.getByLabel('Run as')).toHaveValue('statement')
+  expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
+  await page.getByRole('button', { name: 'Close SQL 2', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'SQL 2', exact: false })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Connections', exact: true }).click()
+  await expect(restore).toHaveCount(0)
+  await toggle.click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(toggle).not.toBeChecked()
 })
 
 test('save a profile, export it, and import a password-free copy', async ({ page }) => {

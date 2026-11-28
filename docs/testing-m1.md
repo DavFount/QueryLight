@@ -142,3 +142,14 @@ User-confirmed on macOS with `wails dev` (2026-11-27): saved a connection with i
 4. To test recovery, remove the disposable profile’s vault item and try connecting with its saved password. Querylight should report the missing password and accept a temporary password or a replacement saved password.
 
 A disposable credential round-trip can also be run independently of the GUI with `QUERYLIGHT_TEST_SYSTEM_VAULT=1 go test -tags integration -v ./internal/credentials` on macOS. In PowerShell, set `$env:QUERYLIGHT_TEST_SYSTEM_VAULT = '1'` before running the same Go command.
+
+
+## SQL recovery
+
+Packaged macOS verification (2026-11-27): user screenshots show the saved MySQL draft after restart, the exact SQL restored with an empty results pane after reconnecting, and the recovery list with no visible draft after closing the restored tab. The user also confirmed the remaining disable-and-restart check passed.
+
+1. Start Querylight. In **Connections**, verify **Recover unfinished SQL tabs** is off on a fresh installation. Enable it and connect to the disposable MariaDB preset.
+2. Edit the SQL tab to contain `SELECT 'recovery smoke test';`. Leave it unexecuted and wait for **Recovery copy saved**.
+3. Quit the whole app and reopen it. In **Connections**, confirm that the saved text is listed and **Restore SQL** is disabled until you reconnect to the same server.
+4. Reconnect, reopen **Connections**, and click **Restore SQL**. Verify that the exact text opens in a new tab and the results pane stays empty.
+5. Close the restored tab and confirm. In **Connections**, verify its saved copy is gone. Create another edited SQL tab, wait for its checkpoint, then turn recovery off and confirm. Restart and verify no recovery copies appear.

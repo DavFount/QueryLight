@@ -6,6 +6,10 @@ export function CancelOperation(arg1) {
   return window['go']['main']['App']['CancelOperation'](arg1);
 }
 
+export function CheckpointSQL(arg1, arg2) {
+  return window['go']['main']['App']['CheckpointSQL'](arg1, arg2);
+}
+
 export function CloseEditor(arg1) {
   return window['go']['main']['App']['CloseEditor'](arg1);
 }
@@ -20,6 +24,10 @@ export function ConnectSaved(arg1, arg2, arg3) {
 
 export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
+}
+
+export function DeleteSQLDraft(arg1, arg2) {
+  return window['go']['main']['App']['DeleteSQLDraft'](arg1, arg2);
 }
 
 export function Disconnect(arg1) {
@@ -42,6 +50,10 @@ export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
 
+export function ListRecovery() {
+  return window['go']['main']['App']['ListRecovery']();
+}
+
 export function ListSchemas(arg1) {
   return window['go']['main']['App']['ListSchemas'](arg1);
 }
@@ -60,6 +72,10 @@ export function ReleaseOperation(arg1) {
 
 export function SaveProfile(arg1) {
   return window['go']['main']['App']['SaveProfile'](arg1);
+}
+
+export function SetRecoveryEnabled(arg1) {
+  return window['go']['main']['App']['SetRecoveryEnabled'](arg1);
 }
 
 export function StartApply(arg1) {

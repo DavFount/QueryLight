@@ -537,6 +537,61 @@ export namespace application {
 		}
 	}
 	
+	export class SQLDraft {
+	    id: string;
+	    address: string;
+	    schema: string;
+	    mode: string;
+	    sql: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SQLDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.address = source["address"];
+	        this.schema = source["schema"];
+	        this.mode = source["mode"];
+	        this.sql = source["sql"];
+	    }
+	}
+	export class RecoveryReply {
+	    epoch: string;
+	    drafts: SQLDraft[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecoveryReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.epoch = source["epoch"];
+	        this.drafts = this.convertValues(source["drafts"], SQLDraft);
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class SaveProfileRequest {
 	    id: string;
 	    connection: ConnectionProfile;

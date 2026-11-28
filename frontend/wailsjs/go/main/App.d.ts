@@ -4,6 +4,8 @@ import {application} from '../models';
 
 export function CancelOperation(arg1:string):Promise<application.ActionReply>;
 
+export function CheckpointSQL(arg1:string,arg2:application.SQLDraft):Promise<application.ActionReply>;
+
 export function CloseEditor(arg1:string):Promise<application.ActionReply>;
 
 export function Connect(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;
@@ -11,6 +13,8 @@ export function Connect(arg1:application.ConnectionConfig):Promise<application.C
 export function ConnectSaved(arg1:string,arg2:application.ConnectionProfile,arg3:boolean):Promise<application.ConnectionReply>;
 
 export function DeleteProfile(arg1:string):Promise<application.ActionReply>;
+
+export function DeleteSQLDraft(arg1:string,arg2:string):Promise<application.ActionReply>;
 
 export function Disconnect(arg1:string):Promise<application.ActionReply>;
 
@@ -22,6 +26,8 @@ export function ImportProfile():Promise<application.ProfileReply>;
 
 export function ListProfiles():Promise<application.ProfilesReply>;
 
+export function ListRecovery():Promise<application.RecoveryReply>;
+
 export function ListSchemas(arg1:string):Promise<application.MetadataReply>;
 
 export function ListTables(arg1:string,arg2:string):Promise<application.MetadataReply>;
@@ -31,6 +37,8 @@ export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionRe
 export function ReleaseOperation(arg1:string):Promise<application.ActionReply>;
 
 export function SaveProfile(arg1:application.SaveProfileRequest):Promise<application.ProfileReply>;
+
+export function SetRecoveryEnabled(arg1:boolean):Promise<application.RecoveryReply>;
 
 export function StartApply(arg1:application.ApplyRequest):Promise<application.ActionReply>;
 

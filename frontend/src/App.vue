@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import DraftReview from './components/DraftReview.vue'
+import { useSQLRecovery, type SQLDraft } from './features/sql-recovery'
 import { application } from '../wailsjs/go/models'
 import { pendingRows, stageDraft, type Drafts } from './features/table-drafts'
 import {
@@ -26,6 +27,9 @@ interface Tab {
   table?: string
   editorID?: string
   sql: string
+  edited?: boolean
+  closing?: boolean
+  recoveryStatus?: string
   mode: 'rows' | 'statement'
   result?: Result
   error?: Failure
@@ -55,6 +59,12 @@ const workspace = computed(() => workspaces.find((w) => w.connection.id === acti
 const activeTab = computed(() =>
   workspace.value?.tabs.find((t) => t.id === workspace.value?.activeTab),
 )
+const recovery = useSQLRecovery()
+const { epoch: recoveryEpoch, busy: recoveryBusy, error: recoveryError } = recovery
+const recoveryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const recoverableDrafts = computed(() => recovery.drafts.value.filter(
+  (draft) => !workspaces.some((w) => w.tabs.some((tab) => tab.id === draft.id)),
+))
 const manager = ref(true)
 const connectionBusy = ref(false)
 const profilesLoading = ref(false)
@@ -301,6 +311,79 @@ async function loadTables(w: Workspace) {
     if (generation === w.metadataGeneration) w.metadataBusy = false
   }
 }
+function recoveryTarget(draft: SQLDraft) {
+  return workspaces.find((w) => w.connection.address === draft.address &&
+    (!draft.schema || w.schemas.includes(draft.schema)))
+}
+async function restoreDraft(draft: SQLDraft) {
+  const w = recoveryTarget(draft)
+  if (!w) return
+  recoveryError.value = ''
+  if (await newSQL(w, draft)) selectConnection(w.connection.id)
+  else recoveryError.value = w.error || 'Could not restore this SQL tab.'
+}
+function cancelCheckpoint(tab: Tab) {
+  clearTimeout(recoveryTimers.get(tab.id))
+  recoveryTimers.delete(tab.id)
+}
+async function checkpoint(w: Workspace, tab: Tab) {
+  cancelCheckpoint(tab)
+  if (tab.kind !== 'sql' || tab.closing || !tab.edited || !recoveryEpoch.value) return
+  const sql = tab.sql
+  const mode = tab.mode
+  tab.recoveryStatus = 'Saving recovery copy…'
+  try {
+    await recovery.checkpoint({ id: tab.id, address: w.connection.address, schema: tab.schema, sql, mode })
+    if (tab.sql === sql && tab.mode === mode) tab.recoveryStatus = sql.trim() ? 'Recovery copy saved' : ''
+  } catch (error) {
+    tab.recoveryStatus = message(error)
+    throw error
+  }
+}
+function scheduleCheckpoint(w: Workspace, tab: Tab) {
+  cancelCheckpoint(tab)
+  if (tab.closing || !tab.edited || !recoveryEpoch.value || disconnecting.value) return
+  tab.recoveryStatus = 'Saving recovery copy…'
+  recoveryTimers.set(tab.id, setTimeout(() => {
+    void checkpoint(w, tab).catch(() => {})
+  }, 250))
+}
+function editSQL(w: Workspace, tab: Tab, text: string) {
+  tab.sql = text
+  tab.edited = true
+  scheduleCheckpoint(w, tab)
+}
+function toggleRecovery(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  const enabled = input.checked
+  input.checked = Boolean(recoveryEpoch.value)
+  changeRecovery(enabled)
+}
+function changeRecovery(enabled: boolean) {
+  if (enabled) {
+    void enableRecovery()
+    return
+  }
+  confirm.value = {
+    title: 'Turn off SQL recovery?',
+    body: 'This deletes saved recovery copies. SQL text in open tabs stays available until you close them.',
+    action: () => void recovery.setEnabled(false),
+  }
+}
+async function enableRecovery() {
+  if (await recovery.setEnabled(true)) {
+    for (const w of workspaces) {
+      for (const tab of w.tabs) scheduleCheckpoint(w, tab)
+    }
+  }
+}
+function requestDiscardDraft(draft: SQLDraft) {
+  confirm.value = {
+    title: 'Discard recovered SQL?',
+    body: 'This deletes the saved copy of this SQL tab.',
+    action: () => void recovery.discard(draft.id).catch((error) => { recoveryError.value = message(error) }),
+  }
+}
 function makeTab(kind: 'sql' | 'table', schema: string): Tab {
   return reactive({
     id: crypto.randomUUID(),
@@ -316,14 +399,14 @@ function makeTab(kind: 'sql' | 'table', schema: string): Tab {
     generation: 0,
   })
 }
-async function newSQL(w = workspace.value) {
+async function newSQL(w = workspace.value, restored?: SQLDraft) {
   if (!w || openingTab.value) return
   if (w.tabs.length >= 8) {
     w.error = 'Close a tab before opening another (maximum 8 per workspace).'
     return
   }
   openingTab.value = true
-  const schema = w.schema
+  const schema = restored?.schema ?? w.schema
   try {
     const reply = checked(await db.OpenEditor(w.connection.id, schema))
     if (!workspaces.includes(w)) {
@@ -333,9 +416,16 @@ async function newSQL(w = workspace.value) {
     const tab = makeTab('sql', schema)
     tab.editorID = reply.id
     tab.title = `SQL ${++sqlNumber}`
-    if (schema !== 'querylight_test') tab.sql = 'SELECT VERSION();'
+    if (restored) {
+      tab.id = restored.id
+      tab.sql = restored.sql
+      tab.mode = restored.mode === 'statement' ? 'statement' : 'rows'
+      tab.edited = true
+      tab.recoveryStatus = 'Recovered SQL · review before running'
+    } else if (schema !== 'querylight_test') tab.sql = 'SELECT VERSION();'
     w.tabs.push(tab)
     w.activeTab = tab.id
+    return true
   } catch (error) {
     w.error = message(error)
   } finally {
@@ -365,7 +455,7 @@ async function openTable(table: Table) {
 }
 async function run(w: Workspace, tab: Tab) {
   if (pendingRows(tab.drafts)) return
-  if (tab.busy || tab.lost || (tab.kind === 'sql' && !tab.sql.trim())) return
+  if (tab.busy || tab.lost || tab.closing || disconnecting.value || (tab.kind === 'sql' && !tab.sql.trim())) return
   const generation = ++tab.generation
   tab.busy = true
   tab.error = undefined
@@ -476,12 +566,24 @@ function requestClose(w: Workspace, tab: Tab) {
       title: `Close ${tab.title}?`,
       body: pendingRows(tab.drafts) ? 'This discards this table tab’s local drafts.' : tab.busy
         ? 'This cancels running work and closes the session. A write may already have executed.'
-        : 'SQL text is kept in memory only and will be discarded when this tab closes.',
+        : 'Closing this SQL tab discards its text and any recovery copy.',
       action,
     }
   else action()
 }
 async function closeTab(w: Workspace, tab: Tab) {
+  if (tab.closing) return
+  tab.closing = true
+  cancelCheckpoint(tab)
+  if (tab.edited && recoveryEpoch.value) {
+    try {
+      await recovery.discard(tab.id)
+    } catch (error) {
+      tab.closing = false
+      w.error = message(error)
+      return
+    }
+  }
   ++tab.generation
   w.tabs = w.tabs.filter((t) => t.id !== tab.id)
   if (w.activeTab === tab.id) w.activeTab = w.tabs.at(-1)?.id ?? ''
@@ -496,7 +598,9 @@ function requestDisconnect(w: Workspace) {
   if (w.tabs.some((tab) => tab.applying)) return
   confirm.value = {
     title: `Disconnect ${w.connection.name}?`,
-    body: 'This closes all tabs, discards their SQL text and local table drafts, and cancels running work. Nothing is saved to disk.',
+    body: recoveryEpoch.value
+      ? 'This closes all tabs and cancels running work. Edited SQL is kept for recovery. Table drafts are discarded.'
+      : 'This closes all tabs, discards their SQL text and local table drafts, and cancels running work.',
     action: () => {
       void disconnect(w)
     },
@@ -505,6 +609,7 @@ function requestDisconnect(w: Workspace) {
 async function disconnect(w: Workspace) {
   disconnecting.value = true
   try {
+    await Promise.all(w.tabs.map((tab) => checkpoint(w, tab)))
     checked(await db.Disconnect(w.connection.id))
     for (const t of w.tabs) ++t.generation
     workspaces.splice(workspaces.indexOf(w), 1)
@@ -534,10 +639,15 @@ function keydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', keydown)
   void loadProfiles()
+  if (bridgeAvailable) void recovery.load()
+})
+watch(manager, (show) => {
+  if (show && bridgeAvailable) void recovery.load()
 })
 onBeforeUnmount(() => {
   alive = false
   window.removeEventListener('keydown', keydown)
+  for (const timer of recoveryTimers.values()) clearTimeout(timer)
 })
 </script>
 
@@ -583,6 +693,30 @@ onBeforeUnmount(() => {
             ><span>↗</span>
           </button>
         </div>
+        <section v-if="bridgeAvailable" class="sql-recovery">
+          <h3>SQL recovery</h3>
+          <label>
+            <input type="checkbox" :checked="Boolean(recoveryEpoch)" :disabled="recoveryBusy"
+              @change="toggleRecovery" />
+            Recover unfinished SQL tabs
+          </label>
+          <p>Stores edited SQL as plain text on this device.</p>
+          <p v-if="recoveryError" role="alert">{{ recoveryError }}
+            <button :disabled="recoveryBusy" @click="recovery.load()">Reload</button>
+            <button v-if="!recoveryEpoch" :disabled="recoveryBusy" @click="changeRecovery(false)">Clear saved copies</button>
+          </p>
+          <div v-if="recoverableDrafts.length" class="recovery-list">
+            <div v-for="draft in recoverableDrafts" :key="draft.id" class="recovery-draft">
+              <strong>{{ draft.address }}{{ draft.schema ? ` / ${draft.schema}` : '' }}</strong>
+              <code>{{ draft.sql.trim().slice(0, 100) }}</code>
+              <small v-if="!recoveryTarget(draft)">Connect to this server and schema to restore.</small>
+              <div>
+                <button :disabled="openingTab || recoveryBusy || !recoveryTarget(draft)" @click="restoreDraft(draft)">Restore SQL</button>
+                <button :disabled="recoveryBusy" @click="requestDiscardDraft(draft)">Discard</button>
+              </div>
+            </div>
+          </div>
+        </section>
         <div class="intro-note">
           <span>◇</span>
           <p>Saved passwords use this device’s system password store.</p>
@@ -800,8 +934,8 @@ onBeforeUnmount(() => {
                 <label class="mode-label"
                   >Run as
                   <select
-                    v-model="activeTab.mode"
-                    :disabled="activeTab.busy"
+                    v-model="activeTab.mode" @change="scheduleCheckpoint(workspace, activeTab)"
+                    :disabled="activeTab.busy || activeTab.closing || disconnecting"
                     title="Rows returns a result grid; Statement reports affected rows. Both can modify data."
                   >
                     <option value="rows">Rows</option>
@@ -816,17 +950,20 @@ onBeforeUnmount(() => {
                 ><button
                   v-else
                   class="primary"
-                  :disabled="activeTab.lost || !activeTab.sql.trim()"
+                  :disabled="activeTab.lost || activeTab.closing || disconnecting || !activeTab.sql.trim()"
                   @click="run(workspace, activeTab)"
                 >
                   ▶ Run <kbd>Ctrl ↵</kbd>
                 </button>
               </div>
             </div>
+            <p v-if="recoveryEpoch && activeTab.recoveryStatus" class="result-notice" role="status">{{ activeTab.recoveryStatus }}</p>
             <div class="editor-pane">
               <SqlEditor
                 :key="activeTab.id"
-                v-model="activeTab.sql"
+                :model-value="activeTab.sql"
+                :read-only="disconnecting || Boolean(activeTab.closing)"
+                @update:model-value="editSQL(workspace!, activeTab!, $event)"
                 @run="run(workspace!, activeTab!)"
               />
             </div>
@@ -937,6 +1074,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.sql-recovery { margin-top: 16px; }
+.sql-recovery label { display: flex; align-items: center; gap: 8px; }
+.sql-recovery p { margin: 6px 0 10px; font-size: 13px; }
+.recovery-list { max-height: 240px; overflow-y: auto; }
+.recovery-draft { display: grid; gap: 6px; margin-top: 10px; }
+.recovery-draft code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.recovery-draft button + button { margin-left: 6px; }
 .profile-picker { display: flex; align-items: end; gap: 10px; margin: 0 0 14px; }
 .profile-picker label { flex: 1; min-width: 0; display: grid; gap: 6px; }
 .profile-picker select { width: 100%; }

@@ -8,6 +8,6 @@ The first milestone is connect → browse schemas/tables → inspect bounded row
 
 Use a schema sidebar, central editor/table tabs, and results below. Keep connect, run, cancel, and connection/schema context visible. Put occasional actions in contextual menus. Preserve editor text on errors. Distinguish loading, empty, failed, cancelled, successful, and truncated results. NULL must look different from empty text. Support keyboard navigation, visible focus, readable contrast, and non-color status indicators.
 
-Text/NULL table drafts support review, discard, and explicit transactional apply with conflict feedback. Defer SSH tunnels, exports, advanced administration, and server monitoring. Saved connections support optional OS-backed passwords and sharing connection settings between teammates. Preferences and opt-in history remain later scope.
+Text/NULL table drafts support review, discard, and explicit transactional apply with conflict feedback. Defer SSH tunnels, exports, advanced administration, and server monitoring. Saved connections support optional OS-backed passwords and sharing connection settings between teammates. Users can opt in to local recovery of unfinished SQL tabs. General preferences and opt-in execution history remain later scope.
 
 Recommendation: no tray behavior initially. Minimize goes to the taskbar; closing releases sessions and exits. Add a close guard for unsaved SQL/running work/open transactions when those features exist. An opt-in tray needs an intentional background workflow first.

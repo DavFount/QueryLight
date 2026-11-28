@@ -11,6 +11,7 @@ import (
 type App struct {
 	service  *application.Service
 	profiles *application.ProfileStore
+	recovery *application.RecoveryStore
 	ctx      context.Context
 }
 
@@ -24,6 +25,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.service = application.NewService(ctx)
 	a.profiles = application.NewProfileStore()
+	a.recovery = application.NewRecoveryStore()
 }
 
 func (a *App) shutdown(context.Context) { a.service.Shutdown() }
@@ -40,7 +42,7 @@ func closeDialogOptions() runtime.MessageDialogOptions {
 	// those canonical strings; custom button captions are ignored there.
 	return runtime.MessageDialogOptions{
 		Type: runtime.QuestionDialog, Title: "Close Querylight?",
-		Message: "Close Querylight and discard in-memory SQL text and local table drafts? Closing cancels running work and closes database sessions. A running SQL write may already have executed. Choose Yes to close or No to keep working.",
+		Message: "Close Querylight and discard local table drafts? SQL recovery keeps the last saved copies when enabled. Closing cancels running work and closes database sessions. A running SQL write may already have executed. Choose Yes to close or No to keep working.",
 		Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No",
 	}
 }
