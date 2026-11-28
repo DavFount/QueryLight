@@ -145,7 +145,7 @@ async function bridge(page: Page) {
       }),
       ListTables: async () => ({
         schemas: [],
-        tables: ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells'].map(
+        tables: ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples'].map(
           (name) => ({ name, type: 'BASE TABLE' }),
         ),
         error: null,
@@ -164,7 +164,12 @@ async function bridge(page: Page) {
         return { error: null }
       },
       StartPostgresPreview: async (request: any) => {
-        const result = rows(650)
+        const editable = request.table === 'editable_samples'
+        const result = rows(editable ? 2 : 650)
+        if (editable) {
+          result.columns.push(column('note', 'TEXT'))
+          for (const row of result.rows) row.push(cell('', 'null'))
+        }
         let previewRows = result.rows.filter((row) => request.filters.every((filter: any) => {
           const value = row[filter.column === 'id' ? 0 : 1].value
           return filter.op === 'equals' ? value === filter.value : value.toLowerCase().includes(filter.value.toLowerCase())
@@ -172,8 +177,13 @@ async function bridge(page: Page) {
         if (request.sortDirection === 'desc') previewRows = previewRows.reverse()
         return start({
           ...result, rows: previewRows.slice(0, 500), truncated: previewRows.length > 500,
-          table: { engine: 'PostgreSQL', primaryKey: [], columns: [], editCandidate: false,
-            readOnlyReason: 'PostgreSQL table previews are read-only.' },
+          table: { engine: 'PostgreSQL', primaryKey: editable ? ['id'] : [],
+            columns: editable ? [
+              { name: 'id', dataType: 'int', nullable: false, generated: false, readOnly: true },
+              { name: 'label', dataType: 'varchar', nullable: false, generated: false },
+              { name: 'note', dataType: 'text', nullable: true, generated: false },
+            ] : [],
+            editCandidate: editable, readOnlyReason: editable ? '' : 'No updatable PostgreSQL text or varchar columns.' },
         })
       },
       StartInspection: async (_id: string, _schema: string, table: string) => {
@@ -338,7 +348,7 @@ test('PostgreSQL uses a database-scoped workspace and read-only previews', async
   await expect(page.getByRole('combobox', { name: 'Schema', exact: true })).toHaveValue('public')
   await expect(page.locator('.context-bar')).toContainText('querylight_test')
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
-  await expect(page.getByText('PostgreSQL table previews are read-only.')).toBeVisible()
+  await expect(page.getByText('No updatable PostgreSQL text or varchar columns.')).toBeVisible()
   await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Edit local draft' })).toHaveCount(0)
   await page.getByRole('tab', { name: /SQL 1/ }).click()
@@ -368,6 +378,29 @@ test('PostgreSQL filters beyond the preview and sorts with a visible direction',
   await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Remove filter 1 on id' }).click()
   await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+})
+
+test('PostgreSQL drafts preserve the preview, survive conflict, and apply explicitly', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
+  await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit local draft' }).click()
+  await page.getByRole('textbox', { name: 'Draft value' }).fill('PostgreSQL draft')
+  await page.getByRole('button', { name: 'Queue draft' }).click()
+  await expect(page.getByRole('button', { name: 'Sort id ascending', exact: true })).toBeDisabled()
+  expect(await page.evaluate(() => (window as any).__applies ?? 0)).toBe(0)
+
+  await page.evaluate(() => { (window as any).__applyError = 'conflict' })
+  await page.getByRole('button', { name: 'Apply Changes', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Preview row 1 was changed.')
+  await expect(page.locator('.draft-bar')).toContainText('1 changed cells')
+
+  await page.evaluate(() => { (window as any).__applyError = '' })
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect(page.getByText('Changes applied to 1 row.')).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'PostgreSQL draft', exact: true })).toBeVisible()
+  await expect(page.locator('.draft-bar')).toHaveCount(0)
 })
 
 test('save, reopen, rename, and delete a named PostgreSQL query', async ({ page }) => {

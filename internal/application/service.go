@@ -515,7 +515,7 @@ func (s *Service) startInspection(id, schema, table string, preview PostgresPrev
 		return ActionReply{Error: failure("validation", "This preview supports filters and sorting on PostgreSQL.")}
 	}
 	o, ctx, fail := s.register(c, "")
-	if o != nil && c.info.Engine != enginePostgres {
+	if o != nil {
 		o.inspection = &inspectionTarget{schema: schema, table: table}
 	}
 	s.mu.Unlock()

@@ -246,7 +246,10 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Connect to a trusted-certificate PostgreSQL fixture.
 - [x] Apply PostgreSQL table filters and native sorting before the preview limit. PostgreSQL 17.12 fixtures and browser checks cover rows beyond the default preview, NULL versus empty text, and sort direction.
 - [x] Verify PostgreSQL filters and sorting in the native macOS app, including exact empty text versus a nonmatching word (user-confirmed, 2026-11-27).
-- [ ] Add transactional PostgreSQL table editing for day-to-day parity.
+- [x] Add transactional PostgreSQL text/NULL updates for eligible keyed tables. Live fixture tests cover column privileges, filtered previews, conflicts, deferred constraints, schema drift, and uncertain commit. All 20 browser tests and the macOS build pass.
+- [ ] Resume [native PostgreSQL update testing](testing-m1.md#postgresql-transactional-updates) in the packaged macOS app. Verify review, apply, NULL versus empty text, and conflict handling. This smoke test is deferred.
+- [ ] Add PostgreSQL row insertion through queued drafts, with explicit server-default, NULL, and empty-string handling.
+- [ ] Add PostgreSQL schema and table creation in the explorer, with review and permission feedback.
 
 ### M3 and distribution
 

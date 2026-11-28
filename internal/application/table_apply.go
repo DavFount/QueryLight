@@ -93,7 +93,11 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 
 	go func() {
 		start := time.Now()
-		result, err := applyDrafts(ctx, c.db, target, snapshot, req.Changes)
+		apply := applyDrafts
+		if c.info.Engine == enginePostgres {
+			apply = applyPostgresDrafts
+		}
+		result, err := apply(ctx, c.db, target, snapshot, req.Changes)
 		var unknown *applyFailure
 		if err != nil && (!errors.As(err, &unknown) || !unknown.failure.OutcomeUnknown) {
 			s.mu.Lock()
@@ -157,11 +161,15 @@ func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snaps
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
-		f := failure("commit_unknown", "Commit could not be confirmed. Drafts are retained. Inspect the server before making further changes.")
-		f.OutcomeUnknown = true
-		return nil, &applyFailure{f}
+		return nil, unknownDraftCommit()
 	}
 	return &QueryResult{AffectedRows: strconv.Itoa(len(batch))}, nil
+}
+
+func unknownDraftCommit() error {
+	f := failure("commit_unknown", "Commit could not be confirmed. Drafts are retained. Inspect the server before making further changes.")
+	f.OutcomeUnknown = true
+	return &applyFailure{f}
 }
 
 func matchRow(ctx context.Context, tx *sql.Tx, table string, row rowUpdate, after bool) error {
@@ -188,13 +196,31 @@ func matchRow(ctx context.Context, tx *sql.Tx, table string, row rowUpdate, afte
 	if matches {
 		return nil
 	}
+	return draftRowMismatch(row.position, after)
+}
+
+func draftRowMismatch(position int, after bool) error {
 	if after {
-		return &applyFailure{failure("value_changed", fmt.Sprintf("Preview row %d did not store the requested values exactly. The draft transaction was rolled back.", row.position+1))}
+		return &applyFailure{failure("value_changed", fmt.Sprintf("Preview row %d did not store the requested values exactly. The draft transaction was rolled back.", position+1))}
 	}
-	return &applyFailure{failure("conflict", fmt.Sprintf("Preview row %d was removed or changed on the server. Review your drafts and inspect the current values.", row.position+1))}
+	return &applyFailure{failure("conflict", fmt.Sprintf("Preview row %d was removed or changed on the server. Review your drafts and inspect the current values.", position+1))}
 }
 
 func prepareUpdates(snapshot *QueryResult, changes []DraftChange) ([]rowUpdate, error) {
+	return prepareDraftUpdates(snapshot, changes, func(name string, cell Cell, _ int) (string, any, valueCheck, bool) {
+		return primaryKeyBinding(name, cell)
+	}, func(name string) (string, string) {
+		identifier := values.QuoteIdentifier(name)
+		return identifier, "CAST(CONVERT(" + identifier + " USING utf8mb4) AS BINARY)"
+	})
+}
+
+func prepareDraftUpdates(
+	snapshot *QueryResult,
+	changes []DraftChange,
+	bindKey func(string, Cell, int) (string, any, valueCheck, bool),
+	bindText func(string) (string, string),
+) ([]rowUpdate, error) {
 	invalid := &applyFailure{failure("validation", "The batch contains a duplicate or unsupported change.")}
 	if snapshot.Table == nil || !snapshot.Table.EditCandidate || len(snapshot.Table.PrimaryKey) == 0 {
 		return nil, invalid
@@ -222,7 +248,7 @@ func prepareUpdates(snapshot *QueryResult, changes []DraftChange) ([]rowUpdate, 
 		column, ok := columns[name]
 		original := cells[change.Column]
 		position := [2]int{change.Row, change.Column}
-		if !ok || keys[name] || column.Generated || !writableText(column.DataType) ||
+		if !ok || keys[name] || column.Generated || column.ReadOnly || !writableText(column.DataType) ||
 			original.Unavailable || (original.Kind != "text" && original.Kind != "null") ||
 			(change.Null && !column.Nullable) || seen[position] {
 			return nil, invalid
@@ -237,7 +263,7 @@ func prepareUpdates(snapshot *QueryResult, changes []DraftChange) ([]rowUpdate, 
 				if !exists {
 					return nil, invalid
 				}
-				predicate, arg, check, supported := primaryKeyBinding(key, cells[index])
+				predicate, arg, check, supported := bindKey(key, cells[index], len(row.keyArgs)+1)
 				if !supported {
 					return nil, &applyFailure{failure("validation", "A complete integer, text, or binary primary key is required.")}
 				}
@@ -248,8 +274,7 @@ func prepareUpdates(snapshot *QueryResult, changes []DraftChange) ([]rowUpdate, 
 			row.where = strings.Join(predicates, " AND ")
 			rows[change.Row] = row
 		}
-		identifier := values.QuoteIdentifier(name)
-		expression := "CAST(CONVERT(" + identifier + " USING utf8mb4) AS BINARY)"
+		identifier, expression := bindText(name)
 		var oldValue, newValue any
 		if original.Kind == "text" {
 			oldValue = original.Value

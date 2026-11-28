@@ -369,6 +369,7 @@ export namespace application {
 		}
 	}
 	export class TableColumn {
+	    readOnly?: boolean;
 	    name: string;
 	    dataType: string;
 	    nullable: boolean;
@@ -380,6 +381,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.readOnly = source["readOnly"];
 	        this.name = source["name"];
 	        this.dataType = source["dataType"];
 	        this.nullable = source["nullable"];

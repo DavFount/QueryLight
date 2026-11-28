@@ -1,5 +1,7 @@
 # Decisions
 
+PostgreSQL transactional updates (2026-11-27): enable text and NULL drafts on eligible ordinary primary-keyed tables. Check PostgreSQL column permissions and original values, bind typed keys, and verify the final stored bytes before committing. Retain drafts on conflicts and uncertain commits. Defer row insertion and deletion.
+
 PostgreSQL preview navigation (2026-11-27): filter and sort in the server before applying the preview limits. Use bound text values for literal contains and exact text matches, explicit NULL checks, and one native-type sort with primary-key tie-breaking where available. Keep table previews read-only.
 
 Named saved queries slice (2026-11-27): save full editor SQL with a user-assigned name, scoped to its connection and editor schema. Keep saved queries separate from expiring history and temporary recovery copies. Rename and delete in the connected workspace. Open an editable tab and wait for an explicit Run.

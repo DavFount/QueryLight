@@ -1,6 +1,6 @@
 # Querylight
 
-A focused MariaDB, MySQL, and PostgreSQL desktop SQL manager built with Wails v2, Go, Vue 3, TypeScript, and Vite. Status: Connection, browsing, SQL execution, and transactional text/NULL table edits are implemented. Saved connection profiles support system-backed passwords and password-free sharing. PostgreSQL supports connection, browsing, SQL execution, and cancellation with filterable, sortable read-only table previews. Naming availability is unchecked.
+A focused MariaDB, MySQL, and PostgreSQL desktop SQL manager built with Wails v2, Go, Vue 3, TypeScript, and Vite. Status: Connection, browsing, SQL execution, and transactional text/NULL table edits are implemented. Saved connection profiles support system-backed passwords and password-free sharing. PostgreSQL supports connection, browsing, SQL execution, and cancellation with filterable, sortable table previews and transactional edits on eligible tables. Naming availability is unchecked.
 
 ## Desktop build trust warnings
 
@@ -36,7 +36,7 @@ The [UI design](docs/ui-design.md) specifies the connection manager, explorer/ed
 
 In a PostgreSQL table tab, use **Filters** to combine conditions and click a column header to cycle ascending, descending, and default order. PostgreSQL applies both before the 500-row preview limit. [Preview test steps](docs/testing-m1.md#postgresql-preview-filters-and-sorting)
 
-Eligible MariaDB and MySQL table previews support local text/NULL drafts with changed-cell markers, pending row counts, Review, and Discard. Use Apply Changes, Ctrl+S, or Cmd+S to submit the active table tab’s drafts as one transaction. A successful apply refreshes the preview. Drafts remain in memory per tab; refresh, close, disconnect, and native exit guard their loss. See the [local draft test steps](docs/testing-m1.md#local-table-drafts). Structural eligibility does not imply write permission.
+Eligible MariaDB, MySQL, and PostgreSQL table previews support local text/NULL drafts with changed-cell markers, pending row counts, Review, and Discard. Use Apply Changes, Ctrl+S, or Cmd+S to submit the active table tab’s drafts as one transaction. A successful apply refreshes the preview. Drafts remain in memory per tab; refresh, close, disconnect, and native exit guard their loss. See the [local draft test steps](docs/testing-m1.md#local-table-drafts). Structural eligibility does not imply write permission.
 
 In **Connections**, enter the connection settings and click **Save Connection**. Select **Remember password** to use macOS Keychain or Windows Credential Manager. Select a saved connection and use **Export…** to create a shareable `.querylight-connection.json` file. Your teammate can use **Import…** and enter their own password. The file includes server and username details, so share it with the intended team.
 

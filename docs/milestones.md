@@ -42,4 +42,10 @@ PostgreSQL is the company's primary database engine. The goal is day-to-day feat
 
 1. The first workflow is implemented with saved connections, schema and table browsing, bounded row previews, dedicated SQL sessions, execution, and cancellation. Reuse the workspace and grid while adding PostgreSQL-specific connection configuration, metadata, identifier quoting, value conversion, and error handling in Go.
 2. PostgreSQL 17.12 fixture tests cover authentication, TLS downgrade rejection, session isolation, cancellation, and lossless handling of numeric values, `NULL`, timestamps, `bytea`, and common PostgreSQL types. MariaDB and MySQL regression workflows remain part of validation. Native PostgreSQL acceptance and a trusted-certificate connection remain open.
-3. Reach parity with transactional table drafts, review, conflict feedback, query history, and SQL recovery. Server-side filtering and sorting are implemented for read-only previews. Exercise these workflows and future editing with a restricted database role. Extend supported value types and row insert/delete as separate slices with their own acceptance tests.
+3. PostgreSQL text/NULL updates now use transactional drafts, review and conflict feedback with a restricted database role. Server-side filtering and sorting, query history, and SQL recovery are available. Verify native apply, then extend supported value types and row deletion as separate slices with their own acceptance tests.
+
+### PostgreSQL creation workflows
+
+1. **Add row** in the table tab. Queue inserts for review and transactional apply. Distinguish an omitted value that uses a server default, an explicit NULL, and an empty string. Refresh the preview after a successful insert so generated values come from PostgreSQL.
+2. **Create schema** in the connected database explorer. Confirm the target database and new schema name before creation, then refresh the explorer on success.
+3. **Create table** in a selected schema. Start with column names, common types, nullability, defaults, and primary keys. Review the generated DDL before applying it and surface permission or validation errors. Test against disposable fixtures and restricted roles.

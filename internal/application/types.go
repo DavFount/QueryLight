@@ -68,6 +68,7 @@ type QueryResult struct {
 // Candidate is structural eligibility only, never authorization to write.
 // Apply must revalidate metadata, privileges, and original row values.
 type TableMetadata struct {
+	postgresOID    uint32
 	Engine         string        `json:"engine"`
 	PrimaryKey     []string      `json:"primaryKey"`
 	Columns        []TableColumn `json:"columns"`
@@ -75,13 +76,16 @@ type TableMetadata struct {
 	ReadOnlyReason string        `json:"readOnlyReason"`
 }
 type TableColumn struct {
-	Name       string `json:"name"`
-	DataType   string `json:"dataType"`
-	Nullable   bool   `json:"nullable"`
-	Generated  bool   `json:"generated"`
-	Definition string `json:"-"`
-	Collation  string `json:"-"`
-	Extra      string `json:"-"`
+	postgresOID     uint32
+	postgresTypeMod int32
+	ReadOnly        bool   `json:"readOnly,omitempty"`
+	Name            string `json:"name"`
+	DataType        string `json:"dataType"`
+	Nullable        bool   `json:"nullable"`
+	Generated       bool   `json:"generated"`
+	Definition      string `json:"-"`
+	Collation       string `json:"-"`
+	Extra           string `json:"-"`
 }
 type ExecutionRequest struct {
 	RecordHistory bool   `json:"recordHistory,omitempty"`

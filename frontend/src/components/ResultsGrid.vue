@@ -231,7 +231,7 @@ watch(
           ><button aria-label="Close value inspector" @click="selected = undefined">×</button>
         </div>
         <form v-if="editing" class="draft-editor" @submit.prevent="stage">
-          <p>Local draft only. Database application is not available yet.</p>
+          <p>Queue this change, then review and apply it with the other drafts.</p>
           <label><input v-model="draftNull" type="checkbox" :disabled="!nullable" /> NULL</label>
           <label>Draft value<textarea v-model="draftText" aria-label="Draft value" :disabled="draftNull" maxlength="262144" rows="3" /></label>
           <button type="submit">Queue draft</button>

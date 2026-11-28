@@ -26,6 +26,7 @@ const defaultPreview: PreviewOptions = { filters: [], sortColumn: '', sortDirect
 
 interface Tab {
   preview?: PreviewOptions
+  inspectionReady?: boolean
   filtersOpen?: boolean
   drafts: Drafts
   id: string
@@ -97,7 +98,7 @@ const disconnecting = ref(false)
 const confirm = ref<{ title: string; body: string; acceptLabel?: string; destructive?: boolean; action: () => void }>()
 const reviewing = ref<Tab>()
 function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: string, isNull: boolean) {
-  if (!tab.result || tab.busy || tab.error?.outcomeUnknown) return
+  if (!tab.result || !tab.inspectionReady || tab.busy || tab.error?.outcomeUnknown) return
   try {
     tab.drafts = stageDraft(tab.result, tab.drafts, row, col, text, isNull)
     w.error = ''
@@ -568,6 +569,7 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
   const postgresPreview = tab.kind === 'table' && w.connection.engine === 'postgresql'
   tab.busy = true
   tab.error = undefined
+  if (tab.kind === 'table') tab.inspectionReady = false
   if (!postgresPreview) tab.result = undefined
   try {
     if (tab.operation) {
@@ -597,6 +599,7 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
       if (operation.status !== 'running') {
         if (operation.status === 'succeeded' && operation.result) {
           tab.result = operation.result
+          if (tab.kind === 'table') tab.inspectionReady = true
           if (postgresPreview) tab.preview = preview
         }
         tab.error = operation.error ?? undefined
@@ -619,7 +622,7 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
   }
 }
 function canApply(tab: Tab) {
-  return tab.kind === 'table' && !tab.busy && !tab.error?.outcomeUnknown &&
+  return tab.kind === 'table' && tab.inspectionReady && !tab.busy && !tab.error?.outcomeUnknown &&
     Boolean(tab.operation && pendingRows(tab.drafts))
 }
 async function applyDrafts(w: Workspace, tab: Tab) {
@@ -1143,7 +1146,7 @@ onBeforeUnmount(() => {
             ><button v-else :disabled="activeTab.applying" @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
           </div>
           <PostgresPreviewFilters v-if="activeTab.kind === 'table' && activeTab.filtersOpen && activeTab.result"
-            :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy"
+            :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy || Boolean(pendingRows(activeTab.drafts))"
             @change="(filters) => changePreviewFilters(workspace!, activeTab!, filters)" />
           <div class="results-header">
             <strong>{{ activeTab.kind === 'table' ? 'Data' : 'Results' }}</strong
@@ -1178,10 +1181,10 @@ onBeforeUnmount(() => {
               ? activeTab.id : `${activeTab.id}-${activeTab.generation}`"
             :result="activeTab.result"
             :drafts="activeTab.drafts"
-            :draft-disabled="activeTab.busy || Boolean(activeTab.error?.outcomeUnknown)"
+            :draft-disabled="activeTab.busy || !activeTab.inspectionReady || Boolean(activeTab.error?.outcomeUnknown)"
             :sortable="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'"
             :sort-column="activeTab.preview?.sortColumn" :sort-direction="activeTab.preview?.sortDirection"
-            :sort-disabled="activeTab.busy"
+            :sort-disabled="activeTab.busy || Boolean(pendingRows(activeTab.drafts))"
             @sort="(column) => changePreviewSort(workspace!, activeTab!, column)"
             @draft="(row, col, text, isNull) => queueDraft(workspace!, activeTab!, row, col, text, isNull)"
           />
@@ -1212,6 +1215,7 @@ onBeforeUnmount(() => {
             <span role="status">{{ pendingRows(activeTab.drafts) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells</span>
             <button :disabled="activeTab.busy" @click="reviewing = activeTab">Review Changes</button>
             <button :disabled="activeTab.busy || activeTab.error?.outcomeUnknown" @click="discardDrafts(activeTab)">Discard Changes</button>
+            <small v-if="workspace.connection.engine === 'postgresql'">Apply or discard drafts before changing filters or sort order.</small>
             <button class="primary" :disabled="!canApply(activeTab)" @click="applyDrafts(workspace, activeTab)">Apply Changes</button>
           </div>
         </template>

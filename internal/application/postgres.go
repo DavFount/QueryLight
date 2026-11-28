@@ -130,59 +130,22 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 	}
 	defer tx.Rollback()
 
-	const primaryKey = `SELECT a.attname FROM pg_catalog.pg_index i
-		JOIN pg_catalog.pg_class c ON c.oid=i.indrelid
-		JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-		CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
-		JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.attnum
-		WHERE i.indisprimary AND k.position <= i.indnkeyatts AND n.nspname=$1 AND c.relname=$2
-		ORDER BY k.position LIMIT 257`
-	keys, err := tx.QueryContext(ctx, primaryKey, schema, table)
+	relation := pgx.Identifier{schema, table}.Sanitize()
+	if err := lockTableDefinition(ctx, tx, relation); err != nil {
+		return nil, err
+	}
+	metadata, err := postgresTableMetadata(ctx, tx, schema, table)
 	if err != nil {
 		return nil, err
 	}
-	var keyColumns []string
-	for keys.Next() {
-		var key string
-		if err := keys.Scan(&key); err != nil {
-			keys.Close()
-			return nil, err
-		}
-		keyColumns = append(keyColumns, key)
+	columns := make(map[string]bool, len(metadata.Columns))
+	for _, column := range metadata.Columns {
+		columns[column.Name] = true
 	}
-	if err := keys.Err(); err != nil {
-		keys.Close()
-		return nil, err
+	if metadata.EditCandidate {
+		relation = "ONLY " + relation
 	}
-	if err := keys.Close(); err != nil {
-		return nil, err
-	}
-	if len(keyColumns) > MaxColumns {
-		return nil, errResultLimit
-	}
-	relation := pgx.Identifier{schema, table}.Sanitize()
-	var columns map[string]bool
-	if preview.hasOptions() {
-		// Opening the relation in this transaction also acquires a metadata
-		// lock, so the checked column names belong to the table we will read.
-		probe, err := tx.QueryContext(ctx, "SELECT * FROM "+relation+" LIMIT 0")
-		if err != nil {
-			return nil, err
-		}
-		names, err := probe.Columns()
-		closeErr := probe.Close()
-		if err != nil || closeErr != nil {
-			return nil, errors.Join(err, closeErr)
-		}
-		if len(names) > MaxColumns {
-			return nil, errResultLimit
-		}
-		columns = make(map[string]bool, len(names))
-		for _, name := range names {
-			columns[name] = true
-		}
-	}
-	statement, params, err := postgresPreviewSQL(relation, columns, keyColumns, preview)
+	statement, params, err := postgresPreviewSQL(relation, columns, metadata.PrimaryKey, preview)
 	if err != nil {
 		return nil, err
 	}
@@ -194,9 +157,9 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 		}
 		return nil, err
 	}
-	result.Table = &TableMetadata{Engine: "PostgreSQL", Columns: []TableColumn{}, PrimaryKey: []string{}, ReadOnlyReason: "PostgreSQL table previews are read-only."}
+	result.Table = metadata
 	result.Notice = "Table preview · first 500 rows."
-	if len(keyColumns) == 0 {
+	if len(metadata.PrimaryKey) == 0 {
 		result.Notice += " No primary key: order may change."
 	}
 	return result, nil

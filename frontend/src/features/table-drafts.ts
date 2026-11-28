@@ -25,6 +25,7 @@ export function draftReason(result: application.QueryResult, row: number, col: n
   if (!metadata || metadata.generated) return 'Generated or unknown columns are read-only.'
   if (result.table.primaryKey.includes(metadata.name)) return 'Primary-key editing is not supported yet.'
   if (!textTypes.has(metadata.dataType.toLowerCase())) return 'Local drafts currently support text columns only.'
+  if (metadata.readOnly) return 'This connection cannot update the column.'
   if (!cell || cell.unavailable || !['text', 'null'].includes(cell.kind)) return 'This value cannot be drafted losslessly.'
   if (!rowIdentity(result, row)) return 'A complete integer, text, or binary primary key is required.'
   return ''
