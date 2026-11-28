@@ -184,7 +184,9 @@ User-confirmed on macOS (2026-11-27): saved a query, opened it in a SQL tab and 
 
 ## PostgreSQL transactional updates
 
-Status as of 2026-11-27: the frontend build, Go tests and vet, 20 browser tests, and macOS package build passed. Integration tests passed on PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11. PostgreSQL coverage includes restricted column privileges, filtered previews, conflicts, deferred constraint rollback, schema drift, and simulated loss of commit acknowledgement. The native steps below are deferred.
+Automated verification (2026-11-27): the frontend build, Go tests and vet, 20 browser tests, and macOS package build passed. Integration tests passed on PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11. PostgreSQL coverage includes restricted column privileges, filtered previews, conflicts, deferred constraint rollback, schema drift, and simulated loss of commit acknowledgement.
+
+Native macOS verification (2026-11-28): the user confirmed all steps below passed. Screenshots show the conflict message and the pending edit retained in **Review Changes** after a competing update.
 
 1. Start the local PostgreSQL fixture and connect with **PostgreSQL :15432**. If you already had a fixture volume, apply the editable sample setup with `docker compose exec -T postgres psql -U postgres -d querylight_test -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/002-editing.sql`.
 2. Open `public.editable_samples`. Queue a label change for ID 1. In a separate SQL tab, query that ID to verify the original label remains on the server before apply.

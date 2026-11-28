@@ -42,7 +42,7 @@ PostgreSQL is the company's primary database engine. The goal is day-to-day feat
 
 1. The first workflow is implemented with saved connections, schema and table browsing, bounded row previews, dedicated SQL sessions, execution, and cancellation. Reuse the workspace and grid while adding PostgreSQL-specific connection configuration, metadata, identifier quoting, value conversion, and error handling in Go.
 2. PostgreSQL 17.12 fixture tests cover authentication, TLS downgrade rejection, session isolation, cancellation, and lossless handling of numeric values, `NULL`, timestamps, `bytea`, and common PostgreSQL types. MariaDB and MySQL regression workflows remain part of validation. Native PostgreSQL acceptance and a trusted-certificate connection remain open.
-3. PostgreSQL text/NULL updates now use transactional drafts, review and conflict feedback with a restricted database role. Server-side filtering and sorting, query history, and SQL recovery are available. Verify native apply, then extend supported value types and row deletion as separate slices with their own acceptance tests.
+3. PostgreSQL text/NULL updates use transactional drafts, review, and conflict feedback with a restricted database role. Native macOS apply and conflict handling passed. Server-side filtering and sorting, query history, and SQL recovery are available. Extend supported value types and row deletion as separate slices with their own acceptance tests.
 
 ### PostgreSQL creation workflows
 
