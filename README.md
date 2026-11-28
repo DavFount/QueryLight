@@ -1,6 +1,6 @@
 # Querylight
 
-A focused MariaDB/MySQL desktop SQL manager built with Wails v2, Go, Vue 3, TypeScript, and Vite. Status: Connection, browsing, SQL execution, and transactional text/NULL table edits are implemented. Saved connection profiles support system-backed passwords and password-free sharing. Naming availability is unchecked.
+A focused MariaDB, MySQL, and PostgreSQL desktop SQL manager built with Wails v2, Go, Vue 3, TypeScript, and Vite. Status: Connection, browsing, SQL execution, and transactional text/NULL table edits are implemented. Saved connection profiles support system-backed passwords and password-free sharing. PostgreSQL supports connection, browsing, SQL execution, and cancellation with filterable, sortable read-only table previews. Naming availability is unchecked.
 
 ## Desktop build trust warnings
 
@@ -34,13 +34,19 @@ Start with the [desktop test checklist](docs/testing-m1.md) to try the first wor
 
 The [UI design](docs/ui-design.md) specifies the connection manager, explorer/editor workspace, and queued table editing with Ctrl+S.
 
-Eligible table previews support local text/NULL drafts with changed-cell markers, pending row counts, Review, and Discard. Use Apply Changes, Ctrl+S, or Cmd+S to submit the active table tab’s drafts as one transaction. A successful apply refreshes the preview. Drafts remain in memory per tab; refresh, close, disconnect, and native exit guard their loss. See the [local draft test steps](docs/testing-m1.md#local-table-drafts). Structural eligibility does not imply write permission.
+In a PostgreSQL table tab, use **Filters** to combine conditions and click a column header to cycle ascending, descending, and default order. PostgreSQL applies both before the 500-row preview limit. [Preview test steps](docs/testing-m1.md#postgresql-preview-filters-and-sorting)
+
+Eligible MariaDB and MySQL table previews support local text/NULL drafts with changed-cell markers, pending row counts, Review, and Discard. Use Apply Changes, Ctrl+S, or Cmd+S to submit the active table tab’s drafts as one transaction. A successful apply refreshes the preview. Drafts remain in memory per tab; refresh, close, disconnect, and native exit guard their loss. See the [local draft test steps](docs/testing-m1.md#local-table-drafts). Structural eligibility does not imply write permission.
 
 In **Connections**, enter the connection settings and click **Save Connection**. Select **Remember password** to use macOS Keychain or Windows Credential Manager. Select a saved connection and use **Export…** to create a shareable `.querylight-connection.json` file. Your teammate can use **Import…** and enter their own password. The file includes server and username details, so share it with the intended team.
 
-To keep unfinished SQL after restarting, enable **Recover unfinished SQL tabs** in **Connections**. Querylight saves edited SQL as local plain text. After restarting, connect to the original server and open **Connections → Restore SQL**. Turning recovery off clears its saved copies. [SQL recovery test steps](docs/testing-m1.md#sql-recovery)
+To keep unfinished SQL after restarting, open **SQL settings** in the connected SQL workspace and enable **Recover unfinished SQL tabs**. Querylight saves edited SQL as local plain text. After restarting, connect to the original server and open **Connections → Restore SQL**. Turning recovery off clears its saved copies. [SQL recovery test steps](docs/testing-m1.md#sql-recovery)
 
-For live local MariaDB and MySQL fixtures, see [database testing](docs/database-testing.md). Start both with `docker compose up -d --wait --wait-timeout 240`.
+Open **History** in the connected SQL workspace to review submitted queries or clear that connection’s history in a separate dialog. **Open SQL** opens the query as editable text and closes the dialog. Query history is on by default and stores the full SQL as plain text, including values you type. Use **Keep query history** to opt out per connection. [Query history test steps](docs/testing-m1.md#query-history)
+
+Use **Saved queries** in the connected SQL workspace to name the current SQL and return to it later. Saved queries are stored locally as plain text and keep their connection, schema, and run mode. **Open SQL** opens an editable tab. Select **Run** when ready. [Saved query test steps](docs/testing-m1.md#named-saved-queries)
+
+For the local MariaDB, MySQL, and PostgreSQL fixtures, see [database testing](docs/database-testing.md). Start all three with `docker compose up -d --wait --wait-timeout 240`.
 
 main.go configures the desktop; app.go exposes the typed application facade. internal/application owns database connections, editor sessions, metadata, and operations; internal/database contains value conversion and identifier quoting. frontend/src holds the Vue workspace, editor, grid, and bridge adapter; frontend/wailsjs holds generated bindings. build holds icons and packaging inputs.
 

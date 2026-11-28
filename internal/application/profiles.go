@@ -27,6 +27,7 @@ const (
 
 // ConnectionProfile is also the allowlist for portable connection files.
 type ConnectionProfile struct {
+	Engine   string `json:"engine,omitempty"`
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
@@ -96,7 +97,7 @@ func (s *ProfileStore) List() ProfilesReply {
 func (s *ProfileStore) Save(req SaveProfileRequest) ProfileReply {
 	profile, ok := normalizedProfile(req.Connection)
 	if !ok {
-		return ProfileReply{Error: failure("validation", "Enter a valid host, port, and username for the saved connection.")}
+		return ProfileReply{Error: failure("validation", "Enter a supported engine and valid connection settings. PostgreSQL requires a database name.")}
 	}
 	switch req.PasswordMode {
 	case "remember":
@@ -136,7 +137,7 @@ func (s *ProfileStore) Save(req SaveProfileRequest) ProfileReply {
 	}
 	sameTarget := passwordAccount(old.ID, old.Connection) == passwordAccount(old.ID, profile)
 	if old.PasswordSaved && !sameTarget && req.PasswordMode == "keep" {
-		return ProfileReply{Error: failure("credential_target", "The host, port, username, or TLS setting changed. Enter a password to remember it, or clear Remember password.")}
+		return ProfileReply{Error: failure("credential_target", "The connection’s password destination changed. Enter a password to remember it, or clear Remember password.")}
 	}
 
 	saved := SavedProfile{ID: old.ID, Connection: profile, PasswordSaved: old.PasswordSaved}
@@ -224,10 +225,14 @@ func (s *ProfileStore) savedConfig(id string, expected *ConnectionProfile) (Conn
 	}
 	saved := inventory.Profiles[i]
 	p := saved.Connection
-	if expected != nil && p != *expected {
-		return ConnectionConfig{}, failure("profile_changed", "This saved connection changed. Reload it before connecting.")
+	if expected != nil {
+		e, ok := normalizedProfile(*expected)
+		actual, _ := normalizedProfile(p)
+		if !ok || actual != e {
+			return ConnectionConfig{}, failure("profile_changed", "This saved connection changed. Reload it before connecting.")
+		}
 	}
-	config := ConnectionConfig{Name: p.Name, Host: p.Host, Port: p.Port, User: p.User, Database: p.Database, TLS: p.TLS}
+	config := ConnectionConfig{Engine: p.Engine, Name: p.Name, Host: p.Host, Port: p.Port, User: p.User, Database: p.Database, TLS: p.TLS}
 	if saved.PasswordSaved {
 		password, err := s.vault.Get(passwordAccount(saved.ID, saved.Connection))
 		if err != nil {
@@ -273,6 +278,18 @@ func (s *ProfileStore) Import(path string) ProfileReply {
 func normalizedProfile(p ConnectionProfile) (ConnectionProfile, bool) {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Host = strings.TrimSpace(p.Host)
+	if p.Engine == engineMySQL {
+		p.Engine = ""
+	}
+	switch p.Engine {
+	case "":
+	case enginePostgres:
+		if p.Database == "" || strings.ContainsAny(p.Host, "/\\,") {
+			return p, false
+		}
+	default:
+		return p, false
+	}
 	if p.Name == "" {
 		p.Name = p.Host
 	}
@@ -287,7 +304,11 @@ func normalizedProfile(p ConnectionProfile) (ConnectionProfile, bool) {
 
 // Tie OS credential lookup to its destination, including verified TLS.
 func passwordAccount(id string, p ConnectionProfile) string {
-	return fmt.Sprintf("%s/%x", id, sha256.Sum256([]byte(fmt.Sprintf("%q:%d:%q:%t", p.Host, p.Port, p.User, p.TLS))))
+	identity := fmt.Sprintf("%q:%d:%q:%t", p.Host, p.Port, p.User, p.TLS)
+	if p.Engine == enginePostgres {
+		identity += fmt.Sprintf(":%q:%q", p.Engine, p.Database)
+	}
+	return fmt.Sprintf("%s/%x", id, sha256.Sum256([]byte(identity)))
 }
 
 func findProfile(profiles []SavedProfile, id string) int {

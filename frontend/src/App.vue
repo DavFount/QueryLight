@@ -3,6 +3,9 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, r
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import DraftReview from './components/DraftReview.vue'
+import QueryHistory from './components/QueryHistory.vue'
+import PostgresPreviewFilters from './components/PostgresPreviewFilters.vue'
+import SavedQueries from './components/SavedQueries.vue'
 import { useSQLRecovery, type SQLDraft } from './features/sql-recovery'
 import { application } from '../wailsjs/go/models'
 import { pendingRows, stageDraft, type Drafts } from './features/table-drafts'
@@ -18,7 +21,12 @@ import {
   type Table,
 } from './services/database'
 
+type PreviewOptions = Pick<application.PostgresPreviewRequest, 'filters' | 'sortColumn' | 'sortDirection'>
+const defaultPreview: PreviewOptions = { filters: [], sortColumn: '', sortDirection: '' }
+
 interface Tab {
+  preview?: PreviewOptions
+  filtersOpen?: boolean
   drafts: Drafts
   id: string
   kind: 'sql' | 'table'
@@ -51,6 +59,15 @@ interface Workspace {
   search: string
   metadataBusy: boolean
   metadataGeneration: number
+  history?: application.HistoryReply
+  historyBusy: boolean
+  historyError: string
+  historyOpen?: boolean
+  savedQueries: application.SavedQuery[]
+  savedQueriesBusy: boolean
+  savedQueriesError: string
+  savedQueriesOpen?: boolean
+  sqlSettingsOpen?: boolean
   error: string
 }
 const workspaces = reactive<Workspace[]>([])
@@ -77,7 +94,7 @@ const connectionError = ref('')
 const connectionSuccess = ref('')
 const openingTab = ref(false)
 const disconnecting = ref(false)
-const confirm = ref<{ title: string; body: string; action: () => void }>()
+const confirm = ref<{ title: string; body: string; acceptLabel?: string; destructive?: boolean; action: () => void }>()
 const reviewing = ref<Tab>()
 function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: string, isNull: boolean) {
   if (!tab.result || tab.busy || tab.error?.outcomeUnknown) return
@@ -97,6 +114,7 @@ function refreshTable(w: Workspace, tab: Tab) {
   confirm.value = { title: 'Discard drafts and refresh?', body: 'Refreshing replaces this preview and discards its local drafts. Keep working to retain them.', action: () => { tab.drafts = {}; void run(w, tab) } }
 }
 const blankConnection: Config = {
+  engine: 'mysql',
   name: '',
   host: '127.0.0.1',
   port: 3306,
@@ -109,7 +127,7 @@ const form = reactive<Config>({ ...blankConnection })
 const savedProfile = computed(() => profiles.value.find((profile) => profile.id === profileID.value))
 const matchesSavedProfile = computed(() => {
   const saved = savedProfile.value?.connection
-  return Boolean(saved && saved.name === form.name && saved.host === form.host &&
+  return Boolean(saved && (saved.engine || 'mysql') === form.engine && saved.name === form.name && saved.host === form.host &&
     saved.port === form.port && saved.user === form.user && saved.database === form.database &&
     saved.tls === form.tls)
 })
@@ -217,12 +235,22 @@ function requestDeleteProfile() {
     }),
   }
 }
-function preset(engine: 'mariadb' | 'mysql') {
+function changeEngine(event: Event) {
+  const engine = (event.target as HTMLSelectElement).value
+  if (engine === form.engine) return
+  if (form.port === 3306 || form.port === 5432) form.port = engine === 'postgresql' ? 5432 : 3306
+  form.engine = engine
+}
+const fixturePresets = {
+  mariadb: { name: 'Local MariaDB', port: 13306, engine: 'mysql' },
+  mysql: { name: 'Local MySQL', port: 13307, engine: 'mysql' },
+  postgresql: { name: 'Local PostgreSQL', port: 15432, engine: 'postgresql' },
+}
+function preset(engine: keyof typeof fixturePresets) {
   selectProfile('')
   Object.assign(form, {
-    name: engine === 'mariadb' ? 'Local MariaDB' : 'Local MySQL',
+    ...fixturePresets[engine],
     host: '127.0.0.1',
-    port: engine === 'mariadb' ? 13306 : 13307,
     user: 'querylight',
     password: 'querylight-local-only',
     database: 'querylight_test',
@@ -253,20 +281,25 @@ async function connect(testOnly: boolean) {
     const w: Workspace = reactive({
       connection: reply.connection,
       schemas: [],
-      schema: reply.connection.database,
+      schema: reply.connection.engine === 'postgresql' ? 'public' : reply.connection.database,
       tables: [],
       tabs: [],
       activeTab: '',
       search: '',
       metadataBusy: false,
       metadataGeneration: 0,
+      historyBusy: false,
+      historyError: '',
+      savedQueries: [],
+      savedQueriesBusy: false,
+      savedQueriesError: '',
       error: '',
     })
     workspaces.push(w)
     activeConnection.value = w.connection.id
     manager.value = false
     form.password = ''
-    await loadSchemas(w)
+    await Promise.all([loadSchemas(w), loadHistory(w)])
     await newSQL(w)
   } catch (error) {
     connectionError.value = message(error)
@@ -311,15 +344,76 @@ async function loadTables(w: Workspace) {
     if (generation === w.metadataGeneration) w.metadataBusy = false
   }
 }
+async function loadHistory(w: Workspace, request = () => db.ListHistory(w.connection.id)) {
+  if (w.historyBusy) return
+  w.historyBusy = true
+  w.historyError = ''
+  try {
+    w.history = checked(await request())
+  } catch (error) {
+    w.historyError = message(error)
+  } finally {
+    w.historyBusy = false
+  }
+}
+function showHistory(w: Workspace) {
+  w.historyOpen = true
+  void loadHistory(w)
+}
+async function openHistoryEntry(w: Workspace, entry: application.HistoryEntry) {
+  if (await newSQL(w, entry)) w.historyOpen = false
+  else w.historyError = w.error || 'Could not open this query in a new SQL tab.'
+}
+function clearHistory(w: Workspace) {
+  confirm.value = {
+    title: 'Clear query history?',
+    body: `This deletes the saved query history for ${w.connection.name} on this device.`,
+    action: () => void loadHistory(w, () => db.ClearHistory(w.connection.id)),
+  }
+}
+async function loadSavedQueries(w: Workspace, request = () => db.ListSavedQueries(w.connection.id)) {
+  if (w.savedQueriesBusy) return
+  w.savedQueriesBusy = true
+  w.savedQueriesError = ''
+  try {
+    w.savedQueries = checked(await request()).queries ?? []
+  } catch (error) {
+    w.savedQueriesError = message(error)
+  } finally {
+    w.savedQueriesBusy = false
+  }
+}
+function showSavedQueries(w: Workspace) {
+  w.savedQueriesOpen = true
+  void loadSavedQueries(w)
+}
+function saveCurrentQuery(w: Workspace, tab: Tab, name: string) {
+  if (!tab.editorID || tab.closing || !tab.sql.trim()) return
+  void loadSavedQueries(w, () => db.SaveQuery({ editorID: tab.editorID!, name, sql: tab.sql, mode: tab.mode }))
+}
+async function openSavedQuery(w: Workspace, query: application.SavedQuery) {
+  if (await newSQL(w, query)) w.savedQueriesOpen = false
+  else w.savedQueriesError = w.error || 'Could not open this saved query.'
+}
+function deleteSavedQuery(w: Workspace, query: application.SavedQuery) {
+  confirm.value = {
+    title: `Delete ${query.name}?`,
+    body: 'This removes the saved query from this device.',
+    acceptLabel: 'Delete query',
+    action: () => void loadSavedQueries(w, () => db.DeleteSavedQuery(w.connection.id, query.id)),
+  }
+}
 function recoveryTarget(draft: SQLDraft) {
   return workspaces.find((w) => w.connection.address === draft.address &&
+    (w.connection.engine || 'mysql') === (draft.engine || 'mysql') &&
+    (draft.engine !== 'postgresql' || w.connection.database === draft.database) &&
     (!draft.schema || w.schemas.includes(draft.schema)))
 }
 async function restoreDraft(draft: SQLDraft) {
   const w = recoveryTarget(draft)
   if (!w) return
   recoveryError.value = ''
-  if (await newSQL(w, draft)) selectConnection(w.connection.id)
+  if (await newSQL(w, { ...draft, recoveryID: draft.id })) selectConnection(w.connection.id)
   else recoveryError.value = w.error || 'Could not restore this SQL tab.'
 }
 function cancelCheckpoint(tab: Tab) {
@@ -333,7 +427,11 @@ async function checkpoint(w: Workspace, tab: Tab) {
   const mode = tab.mode
   tab.recoveryStatus = 'Saving recovery copy…'
   try {
-    await recovery.checkpoint({ id: tab.id, address: w.connection.address, schema: tab.schema, sql, mode })
+    await recovery.checkpoint({
+      id: tab.id, address: w.connection.address, schema: tab.schema, sql, mode,
+      engine: w.connection.engine,
+      database: w.connection.engine === 'postgresql' ? w.connection.database : undefined,
+    })
     if (tab.sql === sql && tab.mode === mode) tab.recoveryStatus = sql.trim() ? 'Recovery copy saved' : ''
   } catch (error) {
     tab.recoveryStatus = message(error)
@@ -399,14 +497,14 @@ function makeTab(kind: 'sql' | 'table', schema: string): Tab {
     generation: 0,
   })
 }
-async function newSQL(w = workspace.value, restored?: SQLDraft) {
+async function newSQL(w = workspace.value, initial?: { schema: string; sql: string; mode: string; recoveryID?: string }) {
   if (!w || openingTab.value) return
   if (w.tabs.length >= 8) {
     w.error = 'Close a tab before opening another (maximum 8 per workspace).'
     return
   }
   openingTab.value = true
-  const schema = restored?.schema ?? w.schema
+  const schema = initial?.schema ?? w.schema
   try {
     const reply = checked(await db.OpenEditor(w.connection.id, schema))
     if (!workspaces.includes(w)) {
@@ -416,13 +514,15 @@ async function newSQL(w = workspace.value, restored?: SQLDraft) {
     const tab = makeTab('sql', schema)
     tab.editorID = reply.id
     tab.title = `SQL ${++sqlNumber}`
-    if (restored) {
-      tab.id = restored.id
-      tab.sql = restored.sql
-      tab.mode = restored.mode === 'statement' ? 'statement' : 'rows'
-      tab.edited = true
-      tab.recoveryStatus = 'Recovered SQL · review before running'
-    } else if (schema !== 'querylight_test') tab.sql = 'SELECT VERSION();'
+    if (initial) {
+      tab.sql = initial.sql
+      tab.mode = initial.mode === 'statement' ? 'statement' : 'rows'
+      if (initial.recoveryID) {
+        tab.id = initial.recoveryID
+        tab.edited = true
+        tab.recoveryStatus = 'Recovered SQL · review before running'
+      }
+    } else if (w.connection.engine === 'postgresql' || schema !== 'querylight_test') tab.sql = 'SELECT VERSION();'
     w.tabs.push(tab)
     w.activeTab = tab.id
     return true
@@ -453,33 +553,52 @@ async function openTable(table: Table) {
   w.activeTab = tab.id
   await run(w, tab)
 }
-async function run(w: Workspace, tab: Tab) {
+function changePreviewFilters(w: Workspace, tab: Tab, filters: application.PostgresPreviewFilter[]) {
+  void run(w, tab, { ...(tab.preview ?? defaultPreview), filters })
+}
+function changePreviewSort(w: Workspace, tab: Tab, column: string) {
+  const preview = tab.preview ?? defaultPreview
+  const direction = preview.sortColumn !== column ? 'asc' : preview.sortDirection === 'asc' ? 'desc' : ''
+  void run(w, tab, { ...preview, sortColumn: direction ? column : '', sortDirection: direction })
+}
+async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPreview) {
   if (pendingRows(tab.drafts)) return
   if (tab.busy || tab.lost || tab.closing || disconnecting.value || (tab.kind === 'sql' && !tab.sql.trim())) return
   const generation = ++tab.generation
+  const postgresPreview = tab.kind === 'table' && w.connection.engine === 'postgresql'
   tab.busy = true
   tab.error = undefined
-  tab.result = undefined
+  if (!postgresPreview) tab.result = undefined
   try {
     if (tab.operation) {
       await db.ReleaseOperation(tab.operation)
       tab.operation = ''
     }
+    const recordHistory = tab.kind === 'sql' && Boolean(w.history?.enabled)
     const reply = checked(
       await (tab.kind === 'table'
-        ? db.StartInspection(w.connection.id, tab.schema, tab.table!)
-        : db.StartExecution({ editorID: tab.editorID!, sql: tab.sql, mode: tab.mode })),
+        ? postgresPreview
+          ? db.StartPostgresPreview(new application.PostgresPreviewRequest({
+            connectionID: w.connection.id, schema: tab.schema, table: tab.table!, ...preview,
+          }))
+          : db.StartInspection(w.connection.id, tab.schema, tab.table!)
+        : db.StartExecution({ editorID: tab.editorID!, sql: tab.sql, mode: tab.mode, recordHistory })),
     )
     if (!alive || generation !== tab.generation || !w.tabs.includes(tab)) {
       await db.ReleaseOperation(reply.id)
       return
     }
     tab.operation = reply.id
+    if (reply.historyError) w.historyError = reply.historyError.message
+    else if (recordHistory && (w.historyOpen || w.history?.notice)) void loadHistory(w)
     while (alive && generation === tab.generation && w.tabs.includes(tab)) {
       const operation = await db.GetOperation(reply.id)
       if (generation !== tab.generation || !w.tabs.includes(tab)) return
       if (operation.status !== 'running') {
-        tab.result = operation.result ?? undefined
+        if (operation.status === 'succeeded' && operation.result) {
+          tab.result = operation.result
+          if (postgresPreview) tab.preview = preview
+        }
         tab.error = operation.error ?? undefined
         tab.lost = Boolean(operation.error?.sessionLost)
         break
@@ -561,15 +680,20 @@ function requestClose(w: Workspace, tab: Tab) {
   const action = () => {
     void closeTab(w, tab)
   }
-  if (tab.busy || tab.kind === 'sql' || pendingRows(tab.drafts))
+  const hasTableDrafts = pendingRows(tab.drafts) > 0
+  const discardsEdits = hasTableDrafts || (tab.kind === 'sql' && tab.edited)
+  if (tab.busy || tab.kind === 'sql' || hasTableDrafts) {
+    const discardNote = hasTableDrafts ? 'This discards this table tab’s local drafts.'
+      : discardsEdits ? 'Closing this SQL tab discards its text and any recovery copy.' : ''
+    const runningNote = tab.busy ? 'This cancels running work and closes the session. A write may already have executed.' : ''
     confirm.value = {
       title: `Close ${tab.title}?`,
-      body: pendingRows(tab.drafts) ? 'This discards this table tab’s local drafts.' : tab.busy
-        ? 'This cancels running work and closes the session. A write may already have executed.'
-        : 'Closing this SQL tab discards its text and any recovery copy.',
+      body: [discardNote, runningNote].filter(Boolean).join(' ') || 'This closes the SQL editor.',
+      acceptLabel: discardsEdits ? 'Discard and close' : 'Close tab',
+      destructive: Boolean(discardsEdits || tab.busy),
       action,
     }
-  else action()
+  } else action()
 }
 async function closeTab(w: Workspace, tab: Tab) {
   if (tab.closing) return
@@ -634,7 +758,6 @@ function keydown(event: KeyboardEvent) {
         !manager.value && workspace.value && activeTab.value)
       void applyDrafts(workspace.value, activeTab.value)
   }
-  if (event.key === 'Escape') confirm.value = undefined
 }
 onMounted(() => {
   window.addEventListener('keydown', keydown)
@@ -693,21 +816,11 @@ onBeforeUnmount(() => {
             ><span>↗</span>
           </button>
         </div>
-        <section v-if="bridgeAvailable" class="sql-recovery">
-          <h3>SQL recovery</h3>
-          <label>
-            <input type="checkbox" :checked="Boolean(recoveryEpoch)" :disabled="recoveryBusy"
-              @change="toggleRecovery" />
-            Recover unfinished SQL tabs
-          </label>
-          <p>Stores edited SQL as plain text on this device.</p>
-          <p v-if="recoveryError" role="alert">{{ recoveryError }}
-            <button :disabled="recoveryBusy" @click="recovery.load()">Reload</button>
-            <button v-if="!recoveryEpoch" :disabled="recoveryBusy" @click="changeRecovery(false)">Clear saved copies</button>
-          </p>
-          <div v-if="recoverableDrafts.length" class="recovery-list">
+        <section v-if="recoverableDrafts.length" class="sql-recovery">
+          <h3>Recovered SQL</h3>
+          <div class="recovery-list">
             <div v-for="draft in recoverableDrafts" :key="draft.id" class="recovery-draft">
-              <strong>{{ draft.address }}{{ draft.schema ? ` / ${draft.schema}` : '' }}</strong>
+              <strong>{{ [draft.address, draft.database, draft.schema].filter(Boolean).join(' / ') }}</strong>
               <code>{{ draft.sql.trim().slice(0, 100) }}</code>
               <small v-if="!recoveryTarget(draft)">Connect to this server and schema to restore.</small>
               <div>
@@ -726,12 +839,13 @@ onBeforeUnmount(() => {
         <div class="card-heading">
           <span class="eyebrow">CONNECTION MANAGER</span>
           <h2>Make a connection</h2>
-          <p>MariaDB or MySQL. Your next query starts here.</p>
+          <p>MariaDB, MySQL, and PostgreSQL.</p>
         </div>
         <div class="preset-row">
           <span>Local test databases</span
           ><button :disabled="connectionBusy" @click="preset('mariadb')">MariaDB :13306</button
           ><button :disabled="connectionBusy" @click="preset('mysql')">MySQL :13307</button>
+          <button :disabled="connectionBusy" @click="preset('postgresql')">PostgreSQL :15432</button>
         </div>
         <div class="profile-picker">
           <label>
@@ -749,6 +863,12 @@ onBeforeUnmount(() => {
         </p>
         <form ref="connectionForm" @submit.prevent="connect(false)">
           <fieldset :disabled="connectionBusy">
+            <label>Database engine
+              <select :value="form.engine" @change="changeEngine">
+                <option value="mysql">MariaDB / MySQL</option>
+                <option value="postgresql">PostgreSQL</option>
+              </select>
+            </label>
             <label
               >Connection name
               <input
@@ -776,11 +896,13 @@ onBeforeUnmount(() => {
               /></label>
             </div>
             <label
-              >Default database <span class="optional">optional</span
+              >{{ form.engine === 'postgresql' ? 'Database name' : 'Default database' }}
+              <span v-if="form.engine !== 'postgresql'" class="optional">optional</span
               ><input
                 v-model="form.database"
+                :required="form.engine === 'postgresql'"
                 maxlength="256"
-                placeholder="Choose after connecting"
+                :placeholder="form.engine === 'postgresql' ? 'e.g. postgres' : 'Choose after connecting'"
                 autocomplete="off"
             /></label>
             <label class="checkbox-label"
@@ -835,7 +957,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <label class="schema-select"
-          >Database<select
+          >{{ workspace.connection.engine === 'postgresql' ? 'Schema' : 'Database' }}<select
             v-model="workspace.schema"
             :disabled="workspace.metadataBusy"
             @change="loadTables(workspace)"
@@ -917,8 +1039,10 @@ onBeforeUnmount(() => {
         <template v-if="activeTab"
           ><div class="context-bar">
             <span
-              >{{ workspace.connection.name }}<span class="breadcrumb"> / </span
-              >{{ activeTab.schema || 'No default database'
+              >{{ workspace.connection.name }}<template v-if="workspace.connection.engine === 'postgresql'">
+                <span class="breadcrumb"> / </span>{{ workspace.connection.database }}
+              </template><span class="breadcrumb"> / </span
+              >{{ activeTab.schema || (workspace.connection.engine === 'postgresql' ? 'Default search path' : 'No default database')
               }}<span v-if="activeTab.table"
                 ><span class="breadcrumb"> / </span>{{ activeTab.table }}</span
               ></span
@@ -931,6 +1055,9 @@ onBeforeUnmount(() => {
             ><div class="editor-toolbar">
               <span>SQL editor</span>
               <div>
+                <button aria-haspopup="dialog" @click="showHistory(workspace)">History</button>
+                <button aria-haspopup="dialog" @click="showSavedQueries(workspace)">Saved queries</button>
+                <button :aria-expanded="Boolean(workspace.sqlSettingsOpen)" @click="workspace.sqlSettingsOpen = !workspace.sqlSettingsOpen">SQL settings</button>
                 <label class="mode-label"
                   >Run as
                   <select
@@ -957,11 +1084,43 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
+            <p v-if="workspace.history?.enabled && workspace.history.notice" class="result-notice">
+              Query history saves submitted SQL as plain text on this device, including values typed into queries.
+              You can turn it off in <button class="link-button" aria-haspopup="dialog" @click="showHistory(workspace)">History settings</button>.
+            </p>
+            <p v-if="workspace.historyError && !workspace.historyOpen" class="banner error" role="alert">{{ workspace.historyError }}</p>
+            <QueryHistory v-if="workspace.historyOpen" :history="workspace.history"
+              :connection-name="workspace.connection.name" :schemas="workspace.schemas"
+              :busy="workspace.historyBusy || openingTab" :error="workspace.historyError"
+              @change="(enabled) => loadHistory(workspace!, () => db.SetHistoryEnabled(workspace!.connection.id, enabled))"
+              @clear="clearHistory(workspace)" @open="(entry) => openHistoryEntry(workspace!, entry)"
+              @reload="loadHistory(workspace)" @close="workspace.historyOpen = false" />
+            <SavedQueries v-if="workspace.savedQueriesOpen" :queries="workspace.savedQueries"
+              :connection-name="workspace.connection.name" :schemas="workspace.schemas" :editor-schema="activeTab.schema"
+              :can-save="Boolean(activeTab.sql.trim() && !activeTab.closing)"
+              :busy="workspace.savedQueriesBusy || openingTab" :error="workspace.savedQueriesError"
+              @save="(name) => saveCurrentQuery(workspace!, activeTab!, name)"
+              @rename="(id, name) => loadSavedQueries(workspace!, () => db.RenameSavedQuery(workspace!.connection.id, id, name))"
+              @open="(query) => openSavedQuery(workspace!, query)"
+              @delete="(query) => deleteSavedQuery(workspace!, query)"
+              @reload="loadSavedQueries(workspace)" @close="workspace.savedQueriesOpen = false" />
+            <section v-if="workspace.sqlSettingsOpen" class="editor-settings" aria-label="SQL settings">
+              <label>
+                <input type="checkbox" :checked="Boolean(recoveryEpoch)" :disabled="recoveryBusy" @change="toggleRecovery" />
+                Recover unfinished SQL tabs
+              </label>
+              <p>Stores edited SQL as plain text on this device.</p>
+              <p v-if="recoveryError" role="alert">{{ recoveryError }}
+                <button :disabled="recoveryBusy" @click="recovery.load()">Reload</button>
+                <button v-if="!recoveryEpoch" :disabled="recoveryBusy" @click="changeRecovery(false)">Clear saved copies</button>
+              </p>
+            </section>
             <p v-if="recoveryEpoch && activeTab.recoveryStatus" class="result-notice" role="status">{{ activeTab.recoveryStatus }}</p>
             <div class="editor-pane">
               <SqlEditor
                 :key="activeTab.id"
                 :model-value="activeTab.sql"
+                :engine="workspace.connection.engine"
                 :read-only="disconnecting || Boolean(activeTab.closing)"
                 @update:model-value="editSQL(workspace!, activeTab!, $event)"
                 @run="run(workspace!, activeTab!)"
@@ -971,7 +1130,11 @@ onBeforeUnmount(() => {
           <div v-else class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
             ><span>{{ activeTab.result?.table?.editCandidate ? 'Queue text changes, then apply them together.' : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
-            ><button
+            ><button v-if="workspace.connection.engine === 'postgresql' && activeTab.result"
+              :aria-expanded="Boolean(activeTab.filtersOpen)" :disabled="activeTab.busy"
+              @click="activeTab.filtersOpen = !activeTab.filtersOpen">
+              Filters<span v-if="activeTab.preview?.filters.length"> · {{ activeTab.preview.filters.length }}</span>
+            </button><button
               v-if="activeTab.busy && !activeTab.applying"
               :disabled="!activeTab.operation"
               @click="cancel(activeTab)"
@@ -979,6 +1142,9 @@ onBeforeUnmount(() => {
               Cancel</button
             ><button v-else :disabled="activeTab.applying" @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
           </div>
+          <PostgresPreviewFilters v-if="activeTab.kind === 'table' && activeTab.filtersOpen && activeTab.result"
+            :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy"
+            @change="(filters) => changePreviewFilters(workspace!, activeTab!, filters)" />
           <div class="results-header">
             <strong>{{ activeTab.kind === 'table' ? 'Data' : 'Results' }}</strong
             ><span v-if="activeTab.applying" role="status">Applying changes…</span
@@ -1008,10 +1174,15 @@ onBeforeUnmount(() => {
           </p>
           <ResultsGrid
             v-if="activeTab.result"
-            :key="`${activeTab.id}-${activeTab.generation}`"
+            :key="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'
+              ? activeTab.id : `${activeTab.id}-${activeTab.generation}`"
             :result="activeTab.result"
             :drafts="activeTab.drafts"
             :draft-disabled="activeTab.busy || Boolean(activeTab.error?.outcomeUnknown)"
+            :sortable="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'"
+            :sort-column="activeTab.preview?.sortColumn" :sort-direction="activeTab.preview?.sortDirection"
+            :sort-disabled="activeTab.busy"
+            @sort="(column) => changePreviewSort(workspace!, activeTab!, column)"
             @draft="(row, col, text, isNull) => queueDraft(workspace!, activeTab!, row, col, text, isNull)"
           />
           <div v-else class="empty-state">
@@ -1060,12 +1231,14 @@ onBeforeUnmount(() => {
       ><span v-if="workspace"
         >{{ workspace.connection.tls ? 'Verified TLS' : 'TLS disabled'
         }}<span class="status-separator">·</span>500 rows / 5 MiB per result</span
-      ><span v-else>MariaDB + MySQL</span>
+      ><span v-else>MariaDB · MySQL · PostgreSQL</span>
     </footer>
     <ConfirmDialog
       v-if="confirm"
       :title="confirm.title"
       :body="confirm.body"
+      :accept-label="confirm.acceptLabel"
+      :destructive="confirm.destructive"
       @cancel="confirm = undefined"
       @accept="acceptConfirm"
     />
@@ -1075,8 +1248,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .sql-recovery { margin-top: 16px; }
-.sql-recovery label { display: flex; align-items: center; gap: 8px; }
-.sql-recovery p { margin: 6px 0 10px; font-size: 13px; }
+.editor-settings { padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.editor-settings label { display: flex; align-items: center; gap: 8px; }
+.editor-settings p { margin: 6px 0 10px; font-size: 13px; }
+.link-button { border: 0; background: none; color: var(--mint); padding: 0; text-decoration: underline; }
 .recovery-list { max-height: 240px; overflow-y: auto; }
 .recovery-draft { display: grid; gap: 6px; margin-top: 10px; }
 .recovery-draft code { overflow-wrap: anywhere; white-space: pre-wrap; }

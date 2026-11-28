@@ -223,12 +223,30 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Confirm the separate packaged macOS test copy opens from Finder (user-confirmed, 2026-11-27).
 - [ ] Verify saved connection and import/export flows in both packaged desktop apps, including Windows Credential Manager runtime.
 - [ ] Add versioned preferences and migration tests.
-- [ ] Add opt-in history with retention/deletion and sensitive-data controls.
+- [x] Add connection-scoped query history with a first-use disclosure, opt-out, retention limits, and clear. Go, browser, and both database fixture suites pass.
+- [x] Verify history records a submitted query and excludes a later query after opting out in the packaged macOS app (MySQL fixture, user screenshot, 2026-11-27).
+- [ ] Verify the History dialog and the relocated SQL recovery setting in the packaged desktop app.
+- [x] Add named saved queries with connection context, rename and delete, and explicit execution. Go storage tests, the PostgreSQL fixture, and browser checks pass.
+- [x] Verify native macOS save, Open SQL, explicit execution, connection isolation, and persistence after restart (user-confirmed, 2026-11-27).
 - [x] Add tab/disconnect/native-close guards for in-memory SQL and running work.
 - [x] Add opt-in recovery for unsaved SQL. Go tests cover bounded checkpoints and deletion. Browser tests cover opt-in, restart, restore without execution, and discard.
 - [x] Verify the packaged macOS app lists a recovered draft after restart and restores it without execution after reconnecting to the MySQL fixture (user screenshots, 2026-11-27).
 - [x] Verify that turning recovery off clears saved copies across a native macOS restart (user-confirmed, 2026-11-27).
 - [ ] Verify no passwords or default SQL logging in settings/logs/history.
+
+### PostgreSQL foundation
+
+- [x] Add a PostgreSQL 17.12 service to the disposable Compose fixtures, with a restricted application role and a separate data volume.
+- [x] Verify saved-profile connection, schema permissions, bounded read-only previews, exact values, dedicated sessions, one-statement execution, and cancellation on PostgreSQL 17.12. MariaDB 11.4.12 and MySQL 8.4.11 regressions pass.
+- [x] Verify TLS configuration uses hostname validation with no plaintext fallback. Verify a TLS-required connection fails against the plaintext-only fixture.
+- [x] Pass the 17 browser checks, macOS build, and Windows cross-compilation for the integration.
+- [x] Verify a native macOS connection to the PostgreSQL fixture and execute a query that returns the expected database and schema (user screenshot, 2026-11-27).
+- [x] Verify native macOS SQL editor schema switching and cancellation feedback, including the action to open a new SQL session (user screenshots, 2026-11-27).
+- [x] Verify the native macOS app opens a PostgreSQL table with a quoted identifier and displays an ordered read-only preview (user screenshot, 2026-11-27).
+- [ ] Connect to a trusted-certificate PostgreSQL fixture.
+- [x] Apply PostgreSQL table filters and native sorting before the preview limit. PostgreSQL 17.12 fixtures and browser checks cover rows beyond the default preview, NULL versus empty text, and sort direction.
+- [x] Verify PostgreSQL filters and sorting in the native macOS app, including exact empty text versus a nonmatching word (user-confirmed, 2026-11-27).
+- [ ] Add transactional PostgreSQL table editing for day-to-day parity.
 
 ### M3 and distribution
 

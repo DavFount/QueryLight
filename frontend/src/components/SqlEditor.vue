@@ -3,10 +3,10 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
 import { Compartment, EditorState } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
-import { sql, MySQL } from '@codemirror/lang-sql'
+import { sql, MySQL, PostgreSQL } from '@codemirror/lang-sql'
 import { oneDark } from '@codemirror/theme-one-dark'
 
-const props = defineProps<{ modelValue: string; readOnly?: boolean }>()
+const props = defineProps<{ modelValue: string; engine?: string; readOnly?: boolean }>()
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
   (event: 'run'): void
@@ -31,7 +31,7 @@ onMounted(() => {
         { key: 'Mod-s', run: () => true },
       ]),
       basicSetup,
-      sql({ dialect: MySQL }),
+      sql({ dialect: props.engine === 'postgresql' ? PostgreSQL : MySQL }),
       oneDark,
       EditorView.contentAttributes.of({ 'aria-label': 'SQL statement', spellcheck: 'false' }),
       EditorView.updateListener.of((update) => {

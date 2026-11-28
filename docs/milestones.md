@@ -24,7 +24,9 @@ Demonstrate responsive scrolling of a 500-row wide result on the recorded Window
 
 ## M2: daily-use persistence
 
-Saved connection metadata, optional OS-backed passwords, and password-free profile import/export are implemented. Verify native GUI persistence and sharing on macOS and Windows. Opt-in SQL recovery stores unfinished editor text locally and restores it as editable text. General preferences and opt-in history with retention/deletion remain pending.
+Saved connection metadata, optional OS-backed passwords, and password-free profile import/export are implemented. Verify native GUI persistence and sharing on macOS and Windows. Opt-in SQL recovery stores unfinished editor text locally and restores it as editable text. Connected workspaces provide local query history with a first-use disclosure, per-connection opt-out, retention, and deletion. General preferences remain pending.
+
+Named saved queries are implemented in the connected workspace. Save SQL intentionally for repeated tasks, such as checking the latest applied migration before deploying the operations dashboard. Keep the saved text and its connection and database context locally, with rename and delete actions. Opening a saved query puts it in an editable tab and waits for an explicit Run. Saved queries stay available until removed.
 
 ## M3: controlled editing
 
@@ -33,3 +35,11 @@ Prioritize the [queued table editing workflow](ui-design.md): local drafts, visi
 Text/NULL update drafts, review/discard, per-tab counts, navigation guards, and transactional apply are implemented. Fixture tests cover schema drift, concurrent changes, and rollback on both engines. Native apply acceptance, inserts/deletes, and additional types remain pending.
 
 Explicit transactions and table editing with reliable row identity/conflict feedback. Test DDL implicit commits, connection loss, and uncertain write outcomes. SSH, export, and administration need separate scope decisions.
+
+## PostgreSQL support
+
+PostgreSQL is the company's primary database engine. The goal is day-to-day feature parity in a workspace that managers can use without writing SQL for routine browsing and table updates. Validate usability with representative tasks such as finding a table, locating a record, updating a supported value, and reviewing changes before applying them.
+
+1. The first workflow is implemented with saved connections, schema and table browsing, bounded row previews, dedicated SQL sessions, execution, and cancellation. Reuse the workspace and grid while adding PostgreSQL-specific connection configuration, metadata, identifier quoting, value conversion, and error handling in Go.
+2. PostgreSQL 17.12 fixture tests cover authentication, TLS downgrade rejection, session isolation, cancellation, and lossless handling of numeric values, `NULL`, timestamps, `bytea`, and common PostgreSQL types. MariaDB and MySQL regression workflows remain part of validation. Native PostgreSQL acceptance and a trusted-certificate connection remain open.
+3. Reach parity with transactional table drafts, review, conflict feedback, query history, and SQL recovery. Server-side filtering and sorting are implemented for read-only previews. Exercise these workflows and future editing with a restricted database role. Extend supported value types and row insert/delete as separate slices with their own acceptance tests.

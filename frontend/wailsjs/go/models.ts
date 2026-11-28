@@ -19,6 +19,7 @@ export namespace application {
 	    }
 	}
 	export class ActionReply {
+	    historyError?: Failure;
 	    id: string;
 	    error?: Failure;
 	
@@ -28,6 +29,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.historyError = this.convertValues(source["historyError"], Failure);
 	        this.id = source["id"];
 	        this.error = this.convertValues(source["error"], Failure);
 	    }
@@ -137,6 +139,7 @@ export namespace application {
 	    }
 	}
 	export class ConnectionConfig {
+	    engine?: string;
 	    name: string;
 	    host: string;
 	    port: number;
@@ -151,6 +154,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
 	        this.name = source["name"];
 	        this.host = source["host"];
 	        this.port = source["port"];
@@ -161,6 +165,7 @@ export namespace application {
 	    }
 	}
 	export class ConnectionInfo {
+	    engine?: string;
 	    id: string;
 	    name: string;
 	    address: string;
@@ -174,6 +179,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.address = source["address"];
@@ -183,6 +189,7 @@ export namespace application {
 	    }
 	}
 	export class ConnectionProfile {
+	    engine?: string;
 	    name: string;
 	    host: string;
 	    port: number;
@@ -196,6 +203,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
 	        this.name = source["name"];
 	        this.host = source["host"];
 	        this.port = source["port"];
@@ -238,6 +246,7 @@ export namespace application {
 	}
 	
 	export class ExecutionRequest {
+	    recordHistory?: boolean;
 	    editorID: string;
 	    sql: string;
 	    mode: string;
@@ -248,12 +257,69 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recordHistory = source["recordHistory"];
 	        this.editorID = source["editorID"];
 	        this.sql = source["sql"];
 	        this.mode = source["mode"];
 	    }
 	}
 	
+	export class HistoryEntry {
+	    id: string;
+	    schema: string;
+	    mode: string;
+	    sql: string;
+	    recordedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.schema = source["schema"];
+	        this.mode = source["mode"];
+	        this.sql = source["sql"];
+	        this.recordedAt = source["recordedAt"];
+	    }
+	}
+	export class HistoryReply {
+	    enabled: boolean;
+	    notice: boolean;
+	    entries: HistoryEntry[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.notice = source["notice"];
+	        this.entries = this.convertValues(source["entries"], HistoryEntry);
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TableInfo {
 	    name: string;
 	    type: string;
@@ -436,6 +502,62 @@ export namespace application {
 		    return a;
 		}
 	}
+	export class PostgresPreviewFilter {
+	    column: string;
+	    op: string;
+	    value: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PostgresPreviewFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.column = source["column"];
+	        this.op = source["op"];
+	        this.value = source["value"];
+	    }
+	}
+	export class PostgresPreviewRequest {
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    filters: PostgresPreviewFilter[];
+	    sortColumn: string;
+	    sortDirection: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PostgresPreviewRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.filters = this.convertValues(source["filters"], PostgresPreviewFilter);
+	        this.sortColumn = source["sortColumn"];
+	        this.sortDirection = source["sortDirection"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class SavedProfile {
 	    id: string;
 	    connection: ConnectionProfile;
@@ -538,6 +660,8 @@ export namespace application {
 	}
 	
 	export class SQLDraft {
+	    engine?: string;
+	    database?: string;
 	    id: string;
 	    address: string;
 	    schema: string;
@@ -550,6 +674,8 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
+	        this.database = source["database"];
 	        this.id = source["id"];
 	        this.address = source["address"];
 	        this.schema = source["schema"];
@@ -608,6 +734,77 @@ export namespace application {
 	        this.connection = this.convertValues(source["connection"], ConnectionProfile);
 	        this.passwordMode = source["passwordMode"];
 	        this.password = source["password"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SaveQueryRequest {
+	    editorID: string;
+	    name: string;
+	    mode: string;
+	    sql: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SaveQueryRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.editorID = source["editorID"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
+	        this.sql = source["sql"];
+	    }
+	}
+	
+	export class SavedQuery {
+	    id: string;
+	    name: string;
+	    schema: string;
+	    mode: string;
+	    sql: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SavedQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.schema = source["schema"];
+	        this.mode = source["mode"];
+	        this.sql = source["sql"];
+	    }
+	}
+	export class SavedQueriesReply {
+	    queries: SavedQuery[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new SavedQueriesReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.queries = this.convertValues(source["queries"], SavedQuery);
+	        this.error = this.convertValues(source["error"], Failure);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

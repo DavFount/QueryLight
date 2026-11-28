@@ -72,6 +72,19 @@ func TestLiveDatabaseWorkflow(t *testing.T) {
 			if editor.Error != nil {
 				t.Fatal(editor.Error)
 			}
+			s.history = &historyStore{path: filepath.Join(t.TempDir(), "query-history.json")}
+			record := s.StartExecution(ExecutionRequest{EditorID: editor.ID, SQL: "SELECT 1", Mode: "rows", RecordHistory: true})
+			if record.Error != nil || record.HistoryError != nil {
+				t.Fatalf("query history submission failed: %+v", record)
+			}
+			if op := await(t, s, record.ID); op.Error != nil {
+				t.Fatal(op.Error)
+			}
+			s.ReleaseOperation(record.ID)
+			if history := s.ListHistory(id); history.Error != nil || len(history.Entries) != 1 ||
+				history.Entries[0].SQL != "SELECT 1" || history.Entries[0].Schema != "querylight_test" {
+				t.Fatal("accepted editor query was not recorded in its connection context")
+			}
 			run := func(text, mode string) OperationView {
 				t.Helper()
 				start := s.StartExecution(ExecutionRequest{EditorID: editor.ID, SQL: text, Mode: mode})

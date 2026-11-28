@@ -1,5 +1,13 @@
 # Decisions
 
+PostgreSQL preview navigation (2026-11-27): filter and sort in the server before applying the preview limits. Use bound text values for literal contains and exact text matches, explicit NULL checks, and one native-type sort with primary-key tie-breaking where available. Keep table previews read-only.
+
+Named saved queries slice (2026-11-27): save full editor SQL with a user-assigned name, scoped to its connection and editor schema. Keep saved queries separate from expiring history and temporary recovery copies. Rename and delete in the connected workspace. Open an editable tab and wait for an explicit Run.
+
+PostgreSQL foundation (2026-11-27): use pgx v5.13.0 with the existing Compose fixture setup and a separate PostgreSQL 17.12 service on loopback port 15432. Keep database selection at connect time and schema selection in the explorer. Read server text fields over the extended protocol, retain editor sessions, and defer table writes from the grid until a PostgreSQL editing slice.
+
+Query history slice (2026-11-27): keep a bounded local history of submitted SQL on by default, disclose plain-text storage in the connected workspace before the first recorded run, and provide opt-out and clear per connection. Keep the SQL recovery control in the connected workspace and show available recovery copies in Connections.
+
 SQL recovery slice (2026-11-27): opt in to bounded, plain-text checkpoints for unfinished SQL tabs. Restore explicitly into a connected workspace matching the recorded server address and schema. Discard removes a recovery copy. Turning the feature off clears all copies. Keep execution history separate.
 
 Saved connections slice (2026-11-27): use macOS Keychain and Windows Credential Manager for optional password storage. Versioned JSON holds connection metadata and local profile IDs. Export a separate password-free connection file for teammates, and import it as a new local profile. Imported connections require an explicit connect action.

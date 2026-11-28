@@ -11,6 +11,7 @@ frontend/dist
 *.pfx
 *.sql
 !test/database/init/*.sql
+!test/database/postgres/*.sql
 *.dump
 *.sqlite*
 local-data/

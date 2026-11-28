@@ -1,6 +1,6 @@
 # First workflow: desktop test checklist
 
-This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Text/NULL drafts can be applied. History, pagination, and manual transaction controls remain pending. Explicit SQL can modify data; use only the disposable fixtures below.
+This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Text/NULL drafts can be applied, and the SQL workspace includes local query history. Pagination and manual transaction controls remain pending. Explicit SQL can modify data; use only the disposable fixtures below.
 
 ## Start
 
@@ -148,8 +148,35 @@ A disposable credential round-trip can also be run independently of the GUI with
 
 Packaged macOS verification (2026-11-27): user screenshots show the saved MySQL draft after restart, the exact SQL restored with an empty results pane after reconnecting, and the recovery list with no visible draft after closing the restored tab. The user also confirmed the remaining disable-and-restart check passed.
 
-1. Start Querylight. In **Connections**, verify **Recover unfinished SQL tabs** is off on a fresh installation. Enable it and connect to the disposable MariaDB preset.
+1. Start Querylight. Connect to the disposable MariaDB preset. Open **SQL settings** and enable **Recover unfinished SQL tabs**, which defaults off on a fresh installation.
 2. Edit the SQL tab to contain `SELECT 'recovery smoke test';`. Leave it unexecuted and wait for **Recovery copy saved**.
 3. Quit the whole app and reopen it. In **Connections**, confirm that the saved text is listed and **Restore SQL** is disabled until you reconnect to the same server.
 4. Reconnect, reopen **Connections**, and click **Restore SQL**. Verify that the exact text opens in a new tab and the results pane stays empty.
-5. Close the restored tab and confirm. In **Connections**, verify its saved copy is gone. Create another edited SQL tab, wait for its checkpoint, then turn recovery off and confirm. Restart and verify no recovery copies appear.
+5. Close the restored tab and confirm. In **Connections**, verify its saved copy is gone. Create another edited SQL tab, wait for its checkpoint, then turn recovery off in **SQL settings** and confirm. Restart and verify no recovery copies appear.
+
+
+## Query history
+
+1. Connect to a disposable fixture and verify the SQL workspace discloses plain-text history on first use. Open **History** and confirm **Keep query history** is enabled.
+2. Run `SELECT 'history smoke test';`. Verify the entry appears in History under the connection.
+3. Close the History dialog and verify the editor stays as it was. Reopen History and click **Open SQL** on the entry. Verify the dialog closes and the SQL opens in a new editor with an empty results pane.
+4. Turn off **Keep query history**, run `SELECT 'excluded from history';`, and verify it is absent. Disconnect and reconnect to confirm the setting persists.
+5. Verify the other fixture connection has a separate history. Return to the original connection, click **Clear history for this connection**, and confirm its entries disappear.
+
+
+## Named saved queries
+
+User-confirmed on macOS (2026-11-27): saved a query, opened it in a SQL tab and ran it, confirmed it did not appear under a different connection, and found it again after restarting Querylight. Rename and delete are covered by automated tests.
+
+1. Connect to the local PostgreSQL fixture. Paste `SELECT 'latest migration';` into the editor and choose a run mode.
+2. Open **Saved queries**, name it **Check latest Ops Dashboard migration**, and click **Save query**. The entry should appear under the connected workspace.
+3. Quit and reopen Querylight, reconnect, and open the saved entry. Verify the dialog closes, the original SQL, schema, and run mode are preserved, and the results pane is empty.
+4. Rename the entry, then delete it and confirm it disappears. On a different connection, verify the entry was never listed.
+
+
+## PostgreSQL preview filters and sorting
+
+1. Connect to **PostgreSQL :15432** and open `public.grid_rows`. Verify the default preview starts at ID 1 and is limited to 500 rows.
+2. Click the **id** header twice to switch to descending order. Verify the arrow points down and ID 650 is first. Click it again to restore default order.
+3. Open **Filters**, choose **id**, select **Equals (exact text)**, and enter `650`. Click **Add filter** and verify only ID 650 appears. Remove the filter and verify the default preview returns.
+4. Open `value_samples`. Use **Is NULL** on `nullable_text` and **Equals (exact text)** with a blank value on `empty_text`. Verify the seeded row matches both filters. Switch the NULL check to **Is not NULL** and verify the result is empty.

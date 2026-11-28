@@ -10,6 +10,10 @@ export function CheckpointSQL(arg1, arg2) {
   return window['go']['main']['App']['CheckpointSQL'](arg1, arg2);
 }
 
+export function ClearHistory(arg1) {
+  return window['go']['main']['App']['ClearHistory'](arg1);
+}
+
 export function CloseEditor(arg1) {
   return window['go']['main']['App']['CloseEditor'](arg1);
 }
@@ -30,6 +34,10 @@ export function DeleteSQLDraft(arg1, arg2) {
   return window['go']['main']['App']['DeleteSQLDraft'](arg1, arg2);
 }
 
+export function DeleteSavedQuery(arg1, arg2) {
+  return window['go']['main']['App']['DeleteSavedQuery'](arg1, arg2);
+}
+
 export function Disconnect(arg1) {
   return window['go']['main']['App']['Disconnect'](arg1);
 }
@@ -46,12 +54,20 @@ export function ImportProfile() {
   return window['go']['main']['App']['ImportProfile']();
 }
 
+export function ListHistory(arg1) {
+  return window['go']['main']['App']['ListHistory'](arg1);
+}
+
 export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
 
 export function ListRecovery() {
   return window['go']['main']['App']['ListRecovery']();
+}
+
+export function ListSavedQueries(arg1) {
+  return window['go']['main']['App']['ListSavedQueries'](arg1);
 }
 
 export function ListSchemas(arg1) {
@@ -70,8 +86,20 @@ export function ReleaseOperation(arg1) {
   return window['go']['main']['App']['ReleaseOperation'](arg1);
 }
 
+export function RenameSavedQuery(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RenameSavedQuery'](arg1, arg2, arg3);
+}
+
 export function SaveProfile(arg1) {
   return window['go']['main']['App']['SaveProfile'](arg1);
+}
+
+export function SaveQuery(arg1) {
+  return window['go']['main']['App']['SaveQuery'](arg1);
+}
+
+export function SetHistoryEnabled(arg1, arg2) {
+  return window['go']['main']['App']['SetHistoryEnabled'](arg1, arg2);
 }
 
 export function SetRecoveryEnabled(arg1) {
@@ -88,6 +116,10 @@ export function StartExecution(arg1) {
 
 export function StartInspection(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartInspection'](arg1, arg2, arg3);
+}
+
+export function StartPostgresPreview(arg1) {
+  return window['go']['main']['App']['StartPostgresPreview'](arg1);
 }
 
 export function TestConnection(arg1) {

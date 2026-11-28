@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-defineProps<{ title: string; body: string }>()
+withDefaults(defineProps<{ title: string; body: string; acceptLabel?: string; destructive?: boolean }>(), {
+  acceptLabel: 'Continue',
+  destructive: true,
+})
 const emit = defineEmits<{ (event: 'cancel'): void; (event: 'accept'): void }>()
 const dialog = ref<HTMLDialogElement>()
 onMounted(() => dialog.value?.showModal())
@@ -16,7 +19,7 @@ onMounted(() => dialog.value?.showModal())
     <p>{{ body }}</p>
     <div class="form-actions">
       <button autofocus @click="emit('cancel')">Keep working</button
-      ><button class="danger" @click="emit('accept')">Continue</button>
+      ><button :class="{ danger: destructive }" @click="emit('accept')">{{ acceptLabel }}</button>
     </div>
   </dialog>
 </template>

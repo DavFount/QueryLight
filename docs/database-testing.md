@@ -1,6 +1,6 @@
 # Local database testing
 
-The root compose.yaml provisions two independent disposable servers: MariaDB 11.4.12 and MySQL 8.4.11. Patch tags are explicit; these are initial test targets, not a claim of completed Querylight compatibility. Official image documentation: [MariaDB](https://hub.docker.com/_/mariadb), [MySQL](https://hub.docker.com/_/mysql).
+The root compose.yaml provisions three independent disposable servers: MariaDB 11.4.12, MySQL 8.4.11, and PostgreSQL 17.12. Patch tags are explicit; these are initial test targets, not a claim of completed Querylight compatibility. Official image documentation: [MariaDB](https://hub.docker.com/_/mariadb), [MySQL](https://hub.docker.com/_/mysql), [PostgreSQL](https://hub.docker.com/_/postgres).
 
 Use Docker Desktop with Linux containers. From the repository root:
 
@@ -14,17 +14,17 @@ docker compose ps
 
 To run just MariaDB, append `mariadb` to the up command. Images download on first use. Named volumes preserve data between restarts. Nothing starts automatically on Windows boot through this configuration.
 
-| Setting | MariaDB | MySQL |
-| --- | --- | --- |
-| Host | 127.0.0.1 | 127.0.0.1 |
-| Port | 13306 | 13307 |
-| Database | querylight_test | querylight_test |
-| Username | querylight | querylight |
-| Password | querylight-local-only | querylight-local-only |
+| Setting | MariaDB | MySQL | PostgreSQL |
+| --- | --- | --- | --- |
+| Host | 127.0.0.1 | 127.0.0.1 | 127.0.0.1 |
+| Port | 13306 | 13307 | 15432 |
+| Database | querylight_test | querylight_test | querylight_test |
+| Username | querylight | querylight | querylight |
+| Password | querylight-local-only | querylight-local-only | querylight-local-only |
 
 These are deliberately public, synthetic local test credentials, not saved user credentials. Root password is querylight-root-local-only; normal tests use the database-scoped querylight user. Ports bind only to loopback. Do not deploy this configuration publicly or reuse these passwords elsewhere. Verified TLS is a separate test task; this setup does not provision trusted certificates or prove TLS behavior.
 
-For port conflicts, set `$env:QUERYLIGHT_MARIADB_PORT = '23306'` or `$env:QUERYLIGHT_MYSQL_PORT = '23307'` before running Compose; keep the same overrides for subsequent commands.
+For port conflicts, set `$env:QUERYLIGHT_MARIADB_PORT = '23306'` or `$env:QUERYLIGHT_MYSQL_PORT = '23307'` before running Compose; keep the same overrides for subsequent commands. The PostgreSQL override is `QUERYLIGHT_POSTGRES_PORT`.
 
 ## Inspect and smoke-test
 
@@ -35,7 +35,7 @@ docker compose exec mariadb mariadb --protocol=TCP -h 127.0.0.1 -u querylight -p
 docker compose exec mysql mysql --protocol=TCP -h 127.0.0.1 -u querylight -p querylight_test
 ```
 
-Run on each engine:
+Run on MariaDB and MySQL:
 
 ```sql
 SELECT VERSION(), DATABASE();
@@ -52,16 +52,26 @@ SELECT SLEEP(15); -- later cancellation test; exit/interrupt as needed
 
 Fixtures cover NULL/empty text, signed and unsigned limits, exact decimal scale, fractional and zero dates, JSON, binary/bit values, Unicode, awkward identifiers, an empty table, 1000 rows, and a large cell. They do not yet constitute a full integration runner, wide-grid benchmark, invalid-text-byte matrix, permissions matrix, or TLS test suite. MySQL JSON may normalize its representation differently from MariaDB; preserve what the server returns.
 
+## PostgreSQL fixture
+
+1. Start just the new service with `docker compose up -d --wait --wait-timeout 240 postgres`. Existing MariaDB and MySQL volumes can stay in place.
+2. In Querylight, choose **PostgreSQL :15432** and connect as the fixture’s restricted user. The local preset uses plaintext. Use verified TLS for a server with a trusted certificate.
+3. Verify **Schema** switches between `public` and `Odd Schema` inside `querylight_test`. Open `grid_rows` for an ordered, read-only preview of the first 500 rows, then inspect `value_samples`.
+4. Run `SELECT current_database(), current_schema(), 9223372036854775807::bigint;` in **Rows** mode. Verify the result and exact integer text.
+5. Run `SELECT pg_sleep(15);` and cancel. Verify Querylight reports the cancellation and prompts you to open a new editor session instead of replaying the query.
+
+Use `go test -tags integration -v ./internal/application` to exercise all three engines. The PostgreSQL fixture has no trusted TLS certificate. The suite checks that a verified-TLS connection fails against this plaintext fixture.
+
 ## Stop, logs, and reset
 
 ```powershell
-docker compose logs --tail 100 mariadb mysql
+docker compose logs --tail 100 mariadb mysql postgres
 docker compose stop
 docker compose start
 docker compose down
 ```
 
-`down` removes these containers/network but retains their volumes. Initialization scripts run only on an empty data volume; editing SQL does not update existing databases. To deliberately erase **both local fixture databases** and seed again:
+`down` removes these containers/network but retains their volumes. Initialization scripts run only on an empty data volume; editing SQL does not update existing databases. To deliberately erase **all local fixture databases** and seed again:
 
 ```powershell
 docker compose down --volumes

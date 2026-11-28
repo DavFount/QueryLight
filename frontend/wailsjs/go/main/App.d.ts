@@ -6,6 +6,8 @@ export function CancelOperation(arg1:string):Promise<application.ActionReply>;
 
 export function CheckpointSQL(arg1:string,arg2:application.SQLDraft):Promise<application.ActionReply>;
 
+export function ClearHistory(arg1:string):Promise<application.HistoryReply>;
+
 export function CloseEditor(arg1:string):Promise<application.ActionReply>;
 
 export function Connect(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;
@@ -16,6 +18,8 @@ export function DeleteProfile(arg1:string):Promise<application.ActionReply>;
 
 export function DeleteSQLDraft(arg1:string,arg2:string):Promise<application.ActionReply>;
 
+export function DeleteSavedQuery(arg1:string,arg2:string):Promise<application.SavedQueriesReply>;
+
 export function Disconnect(arg1:string):Promise<application.ActionReply>;
 
 export function ExportProfile(arg1:string):Promise<application.ProfileReply>;
@@ -24,9 +28,13 @@ export function GetOperation(arg1:string):Promise<application.OperationView>;
 
 export function ImportProfile():Promise<application.ProfileReply>;
 
+export function ListHistory(arg1:string):Promise<application.HistoryReply>;
+
 export function ListProfiles():Promise<application.ProfilesReply>;
 
 export function ListRecovery():Promise<application.RecoveryReply>;
+
+export function ListSavedQueries(arg1:string):Promise<application.SavedQueriesReply>;
 
 export function ListSchemas(arg1:string):Promise<application.MetadataReply>;
 
@@ -36,7 +44,13 @@ export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionRe
 
 export function ReleaseOperation(arg1:string):Promise<application.ActionReply>;
 
+export function RenameSavedQuery(arg1:string,arg2:string,arg3:string):Promise<application.SavedQueriesReply>;
+
 export function SaveProfile(arg1:application.SaveProfileRequest):Promise<application.ProfileReply>;
+
+export function SaveQuery(arg1:application.SaveQueryRequest):Promise<application.SavedQueriesReply>;
+
+export function SetHistoryEnabled(arg1:string,arg2:boolean):Promise<application.HistoryReply>;
 
 export function SetRecoveryEnabled(arg1:boolean):Promise<application.RecoveryReply>;
 
@@ -45,5 +59,7 @@ export function StartApply(arg1:application.ApplyRequest):Promise<application.Ac
 export function StartExecution(arg1:application.ExecutionRequest):Promise<application.ActionReply>;
 
 export function StartInspection(arg1:string,arg2:string,arg3:string):Promise<application.ActionReply>;
+
+export function StartPostgresPreview(arg1:application.PostgresPreviewRequest):Promise<application.ActionReply>;
 
 export function TestConnection(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;

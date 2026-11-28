@@ -1,6 +1,7 @@
 package application
 
 type ConnectionConfig struct {
+	Engine   string `json:"engine,omitempty"`
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
@@ -16,6 +17,7 @@ type Failure struct {
 	OutcomeUnknown bool   `json:"outcomeUnknown"`
 }
 type ConnectionInfo struct {
+	Engine   string `json:"engine,omitempty"`
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Address  string `json:"address"`
@@ -28,8 +30,9 @@ type ConnectionReply struct {
 	Error      *Failure        `json:"error"`
 }
 type ActionReply struct {
-	ID    string   `json:"id"`
-	Error *Failure `json:"error"`
+	HistoryError *Failure `json:"historyError,omitempty"`
+	ID           string   `json:"id"`
+	Error        *Failure `json:"error"`
 }
 type TableInfo struct {
 	Name string `json:"name"`
@@ -81,9 +84,10 @@ type TableColumn struct {
 	Extra      string `json:"-"`
 }
 type ExecutionRequest struct {
-	EditorID string `json:"editorID"`
-	SQL      string `json:"sql"`
-	Mode     string `json:"mode"`
+	RecordHistory bool   `json:"recordHistory,omitempty"`
+	EditorID      string `json:"editorID"`
+	SQL           string `json:"sql"`
+	Mode          string `json:"mode"`
 }
 type OperationView struct {
 	ID     string       `json:"id"`

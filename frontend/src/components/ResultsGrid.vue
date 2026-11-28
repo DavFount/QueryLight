@@ -5,8 +5,8 @@ import type { application } from '../../wailsjs/go/models'
 import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { draftKey, draftReason, stageDraft, type Drafts } from '../features/table-drafts'
 
-const props = defineProps<{ result: application.QueryResult; drafts?: Drafts; draftDisabled?: boolean }>()
-const emit = defineEmits<{ draft: [row: number, col: number, text: string, isNull: boolean] }>()
+const props = defineProps<{ result: application.QueryResult; drafts?: Drafts; draftDisabled?: boolean; sortable?: boolean; sortColumn?: string; sortDirection?: string; sortDisabled?: boolean }>()
+const emit = defineEmits<{ draft: [row: number, col: number, text: string, isNull: boolean]; sort: [column: string] }>()
 const editing = ref(false)
 const draftText = ref('')
 const draftNull = ref(false)
@@ -66,6 +66,15 @@ function display(value: application.Cell) {
   if (value.kind === 'binary' || value.kind === 'unsupported')
     return value.value === '' ? '(empty bytes)' : `base64: ${value.value.slice(0, 60)}`
   return value.value === '' ? '(empty)' : value.value.slice(0, 160).replace(/\n/g, ' ↵ ')
+}
+function sortState(column: string) {
+  if (!props.sortable || props.sortColumn !== column) return undefined
+  return props.sortDirection === 'asc' ? 'ascending' : props.sortDirection === 'desc' ? 'descending' : undefined
+}
+function sortLabel(column: string) {
+  const state = sortState(column)
+  return state === 'ascending' ? `Sort ${column} descending`
+    : state === 'descending' ? `Clear sort on ${column}` : `Sort ${column} ascending`
 }
 async function copy() {
   if (!cell.value || cell.value.unavailable) return
@@ -140,11 +149,23 @@ watch(
             class="grid-heading"
             role="columnheader"
             :aria-colindex="col.index + 1"
+            :aria-sort="sortState(result.columns[col.index].name)"
+            :class="{ 'sortable-heading': sortable }"
             :style="{ width: `${col.size}px`, left: `${col.start}px` }"
             :title="result.columns[col.index].type"
           >
-            <strong>{{ result.columns[col.index].name }}</strong
-            ><small>{{ result.columns[col.index].type }}</small>
+            <button v-if="sortable" class="sort-heading" :disabled="sortDisabled"
+              :aria-label="sortLabel(result.columns[col.index].name)"
+              @click="emit('sort', result.columns[col.index].name)">
+              <strong>{{ result.columns[col.index].name }}</strong>
+              <small>{{ result.columns[col.index].type }}</small>
+              <span aria-hidden="true">{{ sortState(result.columns[col.index].name) === 'ascending' ? '↑'
+                : sortState(result.columns[col.index].name) === 'descending' ? '↓' : '↕' }}</span>
+            </button>
+            <template v-else>
+              <strong>{{ result.columns[col.index].name }}</strong>
+              <small>{{ result.columns[col.index].type }}</small>
+            </template>
           </div>
         </div>
         <div
@@ -263,6 +284,12 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.grid-heading.sortable-heading { padding: 0; }
+.sort-heading { position: relative; width: 100%; height: 100%; background: none; border: 0; border-radius: 0; text-align: left; padding: 5px 30px 5px 12px; }
+.sort-heading strong, .sort-heading small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sort-heading small { display: block; }
+.sort-heading span { position: absolute; right: 10px; top: 12px; color: var(--muted); }
+.grid-heading[aria-sort] .sort-heading span { color: var(--mint); }
 .grid-heading strong {
   display: block;
   font-size: 12px;

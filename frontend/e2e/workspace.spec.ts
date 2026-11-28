@@ -7,6 +7,7 @@ async function bridge(page: Page) {
     let next = 0
     const operations = new Map<string, any>()
     const editors = new Map<string, string>()
+    const postgresConnections = new Set<string>()
     const savedLabels = new Map<number, string>()
     const profiles = new Map<string, any>()
     let exported: any
@@ -33,14 +34,16 @@ async function bridge(page: Page) {
       affectedRows: '',
       elapsedMS: 12,
     })
-    const connection = (cfg: any) => ({
-      id: `connection-${++next}`,
-      name: cfg.name,
-      address: `${cfg.host}:${cfg.port}`,
-      version: cfg.port === 13306 ? '11.4.12-MariaDB' : '8.4.11',
-      database: cfg.database,
-      tls: cfg.tls,
-    })
+    const connection = (cfg: any) => {
+      const id = `connection-${++next}`
+      const engine = cfg.engine || 'mysql'
+      if (engine === 'postgresql') postgresConnections.add(id)
+      return {
+        id, engine, name: cfg.name, address: `${cfg.host}:${cfg.port}`,
+        version: engine === 'postgresql' ? 'PostgreSQL 17.12' : cfg.port === 13306 ? '11.4.12-MariaDB' : '8.4.11',
+        database: cfg.database, tls: cfg.tls,
+      }
+    }
     const start = (result: any, slow = false) => {
       const id = `operation-${++next}`
       operations.set(id, {
@@ -53,7 +56,33 @@ async function bridge(page: Page) {
     }
     const recovery = () => JSON.parse(sessionStorage.getItem('mock-recovery') ?? '{"epoch":"","drafts":[]}')
     const saveRecovery = (state: any) => sessionStorage.setItem('mock-recovery', JSON.stringify(state))
+    const loadSavedQueries = () => JSON.parse(sessionStorage.getItem('mock-saved-queries') ?? '[]')
+    const storeSavedQueries = (queries: any[]) => {
+      sessionStorage.setItem('mock-saved-queries', JSON.stringify(queries))
+      return { queries, error: null }
+    }
+    const history = { enabled: true, notice: true, entries: [] as any[], error: null }
     const App = {
+      ListSavedQueries: async () => ({ queries: loadSavedQueries(), error: null }),
+      SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
+        ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
+      ]),
+      RenameSavedQuery: async (_id: string, queryID: string, name: string) => storeSavedQueries(
+        loadSavedQueries().map((query: any) => query.id === queryID ? { ...query, name } : query),
+      ),
+      DeleteSavedQuery: async (_id: string, queryID: string) => storeSavedQueries(
+        loadSavedQueries().filter((query: any) => query.id !== queryID),
+      ),
+      ListHistory: async () => ({ ...history }),
+      SetHistoryEnabled: async (_id: string, enabled: boolean) => {
+        history.enabled = enabled
+        history.notice = false
+        return { ...history }
+      },
+      ClearHistory: async () => {
+        history.entries = []
+        return { ...history }
+      },
       ListRecovery: async () => ({ ...recovery(), error: null }),
       SetRecoveryEnabled: async (enabled: boolean) => {
         const state = enabled ? { epoch: 'test-epoch', drafts: [] } : { epoch: '', drafts: [] }
@@ -109,8 +138,8 @@ async function bridge(page: Page) {
             }
           : { connection: connection(cfg), error: null },
       Disconnect: async () => ({ error: null }),
-      ListSchemas: async () => ({
-        schemas: ['information_schema', 'querylight_test'],
+      ListSchemas: async (id: string) => ({
+        schemas: postgresConnections.has(id) ? ['public', 'Odd Schema'] : ['information_schema', 'querylight_test'],
         tables: [],
         error: null,
       }),
@@ -133,6 +162,19 @@ async function bridge(page: Page) {
       CloseEditor: async (id: string) => {
         editors.delete(id)
         return { error: null }
+      },
+      StartPostgresPreview: async (request: any) => {
+        const result = rows(650)
+        let previewRows = result.rows.filter((row) => request.filters.every((filter: any) => {
+          const value = row[filter.column === 'id' ? 0 : 1].value
+          return filter.op === 'equals' ? value === filter.value : value.toLowerCase().includes(filter.value.toLowerCase())
+        }))
+        if (request.sortDirection === 'desc') previewRows = previewRows.reverse()
+        return start({
+          ...result, rows: previewRows.slice(0, 500), truncated: previewRows.length > 500,
+          table: { engine: 'PostgreSQL', primaryKey: [], columns: [], editCandidate: false,
+            readOnlyReason: 'PostgreSQL table previews are read-only.' },
+        })
       },
       StartInspection: async (_id: string, _schema: string, table: string) => {
         ;(window as any).__inspections = ((window as any).__inspections ?? 0) + 1
@@ -186,6 +228,13 @@ async function bridge(page: Page) {
         return start({ ...rows(0), affectedRows: String(req.changes.length) })
       },
       StartExecution: async (req: any) => {
+        if (req.recordHistory && history.enabled) {
+          history.notice = false
+          history.entries = [{
+            id: `history-${++next}`, sql: req.sql, schema: editors.get(req.editorID),
+            mode: req.mode, recordedAt: new Date().toISOString(),
+          }, ...history.entries]
+        }
         ;(window as any).__executions = ((window as any).__executions ?? 0) + 1
         if (req.sql.includes('DELAY_START'))
           await new Promise((resolve) => setTimeout(resolve, 500))
@@ -247,10 +296,12 @@ test('connection manager layout', async ({ page }) => {
 
 test('opt in to SQL recovery and restore text after restart without executing', async ({ page }) => {
   const toggle = page.getByRole('checkbox', { name: 'Recover unfinished SQL tabs' })
+  await expect(toggle).toHaveCount(0)
+  await connect(page)
+  await page.getByRole('button', { name: 'SQL settings', exact: true }).click()
   await expect(toggle).not.toBeChecked()
   await toggle.click()
   await expect(toggle).toBeChecked()
-  await connect(page)
   const editor = page.getByRole('textbox', { name: 'SQL statement' })
   const sql = "UPDATE grid_rows SET label = 'unfinished draft' WHERE id = 1;"
   await page.getByLabel('Run as').selectOption('statement')
@@ -267,14 +318,130 @@ test('opt in to SQL recovery and restore text after restart without executing', 
   await expect(page.getByLabel('Run as')).toHaveValue('statement')
   expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
   await page.getByRole('button', { name: 'Close SQL 2', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard and close', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'SQL 2', exact: false })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Connections', exact: true }).click()
   await expect(restore).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to workspace', exact: true }).click()
+  await page.getByRole('button', { name: 'SQL settings', exact: true }).click()
   await toggle.click()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(toggle).not.toBeChecked()
+})
+
+test('PostgreSQL uses a database-scoped workspace and read-only previews', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await expect(page.getByLabel('Database engine')).toHaveValue('postgresql')
+  await expect(page.getByLabel('Database name', { exact: true })).toHaveValue('querylight_test')
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Schema', exact: true })).toHaveValue('public')
+  await expect(page.locator('.context-bar')).toContainText('querylight_test')
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await expect(page.getByText('PostgreSQL table previews are read-only.')).toBeVisible()
+  await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit local draft' })).toHaveCount(0)
+  await page.getByRole('tab', { name: /SQL 1/ }).click()
+  await page.getByRole('button', { name: /▶ Run/ }).click()
+  await expect(page.getByText('2 rows fetched')).toBeVisible()
+})
+
+test('PostgreSQL filters beyond the preview and sorts with a visible direction', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  const idHeader = page.getByRole('columnheader').filter({ has: page.getByRole('button', { name: /sort (on )?id/i }) })
+  await page.getByRole('button', { name: 'Sort id ascending', exact: true }).click()
+  await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
+  await page.getByRole('button', { name: 'Sort id descending', exact: true }).click()
+  await expect(idHeader).toHaveAttribute('aria-sort', 'descending')
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear sort on id', exact: true }).click()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Filters', exact: true }).click()
+  await page.getByLabel('Filter column').selectOption('id')
+  await page.getByLabel('Filter match').selectOption('equals')
+  await page.getByLabel('Filter value').fill('650')
+  await page.getByRole('button', { name: 'Add filter', exact: true }).click()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Remove filter 1 on id' }).click()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+})
+
+test('save, reopen, rename, and delete a named PostgreSQL query', async ({ page }) => {
+  const connectPostgres = async () => {
+    await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await expect(page.getByRole('tab', { name: /SQL 1/ })).toBeVisible()
+  }
+  await connectPostgres()
+  const editor = page.getByRole('textbox', { name: 'SQL statement' })
+  const sql = "SELECT 'latest migration';"
+  await editor.fill(sql)
+  await page.getByLabel('Run as').selectOption('statement')
+  const button = page.getByRole('button', { name: 'Saved queries', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Saved queries' })
+  await button.click()
+  await dialog.getByRole('textbox', { name: 'Save current SQL' }).fill('Check latest Ops Dashboard migration')
+  await dialog.getByRole('button', { name: 'Save query', exact: true }).click()
+  await expect(dialog.getByText('Check latest Ops Dashboard migration', { exact: true })).toBeVisible()
+
+  await page.reload()
+  await connectPostgres()
+  await button.click()
+  await dialog.getByRole('button', { name: 'Open SQL', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(editor).toHaveText(sql)
+  await expect(page.getByLabel('Run as')).toHaveValue('statement')
+  expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
+
+  await button.click()
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click()
+  await dialog.getByRole('textbox', { name: 'New query name' }).fill('Check latest migration')
+  await dialog.getByRole('button', { name: 'Save name', exact: true }).click()
+  await expect(dialog.getByText('Check latest migration', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete query', exact: true }).click()
+  await expect(dialog.getByText('No saved queries for this connection.')).toBeVisible()
+})
+
+test('query history lives in the workspace and supports opening, opting out, and clearing', async ({ page }) => {
+  const historyButton = page.getByRole('button', { name: 'History', exact: true })
+  await expect(historyButton).toHaveCount(0)
+  await connect(page)
+  await expect(page.getByText('Query history saves submitted SQL', { exact: false })).toBeVisible()
+  const editor = page.getByRole('textbox', { name: 'SQL statement' })
+  const sql = "SELECT 'history smoke test';"
+  await editor.fill(sql)
+  await page.getByRole('button', { name: /▶ Run/ }).click()
+  await expect(page.getByText('2 rows fetched')).toBeVisible()
+  await historyButton.click()
+  const panel = page.getByRole('dialog', { name: 'Query history' })
+  await expect(panel.getByText(sql)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(editor).toHaveText(sql)
+  await historyButton.click()
+  await panel.getByRole('button', { name: 'Open SQL' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(editor).toHaveText(sql)
+  expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(1)
+
+  await historyButton.click()
+  await panel.getByRole('checkbox', { name: 'Keep query history' }).click()
+  await expect(panel.getByRole('checkbox', { name: 'Keep query history' })).not.toBeChecked()
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await editor.fill("SELECT 'do not record';")
+  await page.getByRole('button', { name: /▶ Run/ }).click()
+  await expect(page.getByText('2 rows fetched')).toBeVisible()
+  await historyButton.click()
+  await expect(panel.getByText('do not record', { exact: false })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Clear history for this connection' }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(panel.getByText('No queries recorded for this connection.')).toBeVisible()
 })
 
 test('save a profile, export it, and import a password-free copy', async ({ page }) => {
@@ -455,7 +622,7 @@ test('empty and oversized results and guarded tab closing', async ({ page }) => 
   await page.getByRole('button', { name: 'Keep working', exact: true }).click()
   await expect(page.getByRole('tab', { name: /SQL 1/ })).toBeVisible()
   await page.getByRole('button', { name: 'Close SQL 1', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Close tab', exact: true }).click()
   await expect(page.getByRole('tab', { name: /SQL 1/ })).toHaveCount(0)
 })
 
@@ -485,7 +652,7 @@ test('closing a tab before operation registration cannot overwrite another resul
   await page.getByRole('textbox', { name: 'SQL statement' }).fill('SELECT 1 /* DELAY_START */')
   await page.getByRole('button', { name: /▶ Run/ }).click()
   await page.getByRole('button', { name: 'Close SQL 1', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard and close', exact: true }).click()
   await expect(page.getByText('No rows returned.')).toBeVisible()
   await expect(page.getByRole('tab', { name: /SQL 1/ })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => (window as any).__released ?? 0)).toBeGreaterThan(0)

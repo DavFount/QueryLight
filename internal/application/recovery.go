@@ -18,11 +18,13 @@ const maxRecoveryBytes = 1024 * 1024
 const maxRecoveryFile = 8 * 1024 * 1024
 
 type SQLDraft struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
-	Schema  string `json:"schema"`
-	Mode    string `json:"mode"`
-	SQL     string `json:"sql"`
+	Engine   string `json:"engine,omitempty"`
+	Database string `json:"database,omitempty"`
+	ID       string `json:"id"`
+	Address  string `json:"address"`
+	Schema   string `json:"schema"`
+	Mode     string `json:"mode"`
+	SQL      string `json:"sql"`
 }
 
 type RecoveryReply struct {
@@ -182,7 +184,9 @@ func validRecoveryID(id string) bool {
 }
 
 func validDraft(d SQLDraft) bool {
-	return validRecoveryID(d.ID) && d.Address != "" && len(d.Address) <= 300 && utf8.ValidString(d.Address) &&
+	validTarget := d.Engine == "" || d.Engine == engineMySQL ||
+		(d.Engine == enginePostgres && d.Database != "" && len(d.Database) <= 256 && utf8.ValidString(d.Database))
+	return validTarget && validRecoveryID(d.ID) && d.Address != "" && len(d.Address) <= 300 && utf8.ValidString(d.Address) &&
 		len(d.Schema) <= 256 && utf8.ValidString(d.Schema) &&
 		(d.Mode == "rows" || d.Mode == "statement") && len(d.SQL) <= MaxSQLBytes && utf8.ValidString(d.SQL)
 }

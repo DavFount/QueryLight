@@ -23,7 +23,7 @@ func NewApp() *App {
 // startup composes the backend with the desktop lifetime context.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.service = application.NewService(ctx)
+	a.service = application.NewDesktopService(ctx)
 	a.profiles = application.NewProfileStore()
 	a.recovery = application.NewRecoveryStore()
 }
@@ -70,6 +70,9 @@ func (a *App) StartExecution(req application.ExecutionRequest) application.Actio
 }
 func (a *App) StartInspection(id, schema, table string) application.ActionReply {
 	return a.service.StartInspection(id, schema, table)
+}
+func (a *App) StartPostgresPreview(req application.PostgresPreviewRequest) application.ActionReply {
+	return a.service.StartPostgresPreview(req)
 }
 func (a *App) GetOperation(id string) application.OperationView { return a.service.GetOperation(id) }
 func (a *App) CancelOperation(id string) application.ActionReply {

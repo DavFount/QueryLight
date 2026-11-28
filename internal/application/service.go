@@ -35,13 +35,15 @@ func discardConnection(conn *sql.Conn) {
 }
 
 type connection struct {
-	info   ConnectionInfo
-	db     *sql.DB
-	ctx    context.Context
-	cancel context.CancelFunc
+	info       ConnectionInfo
+	historyKey string
+	db         *sql.DB
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 type editor struct {
 	connectionID string
+	schema       string
 	conn         *sql.Conn
 	busy         bool
 	lost         bool
@@ -55,13 +57,15 @@ type operation struct {
 	applyLocked  bool
 }
 type Service struct {
-	mu          sync.Mutex
-	ctx         context.Context
-	cancel      context.CancelFunc
-	connections map[string]*connection
-	editors     map[string]*editor
-	operations  map[string]*operation
-	connectGate chan struct{}
+	mu           sync.Mutex
+	ctx          context.Context
+	cancel       context.CancelFunc
+	connections  map[string]*connection
+	editors      map[string]*editor
+	operations   map[string]*operation
+	connectGate  chan struct{}
+	history      *historyStore
+	savedQueries *savedQueryStore
 }
 
 func NewService(ctx context.Context) *Service {
@@ -70,6 +74,12 @@ func NewService(ctx context.Context) *Service {
 }
 func failure(code, message string) *Failure { return &Failure{Code: code, Message: message} }
 func safeError(err error) *Failure {
+	if errors.Is(err, errPreviewColumn) {
+		return failure("preview_column", "A filter or sort column is unavailable. Clear the filter or sort and refresh the table.")
+	}
+	if errors.Is(err, errPreviewSortType) {
+		return failure("preview_sort", "PostgreSQL cannot sort this column by its data type. Choose another column.")
+	}
 	if errors.Is(err, errResultLimit) {
 		return failure("limit", "Result exceeds the 256-column or metadata limit. Select fewer columns.")
 	}
@@ -101,6 +111,9 @@ func safeError(err error) *Failure {
 			return failure("database", fmt.Sprintf("Database rejected the operation (error %d). Check the statement, schema, and permissions.", me.Number))
 		}
 	}
+	if fail := postgresFailure(err); fail != nil {
+		return fail
+	}
 	return failure("connection", "Could not communicate with the server. Check the address, port, TLS configuration, and server availability.")
 }
 
@@ -111,6 +124,33 @@ func openDB(ctx context.Context, cfg ConnectionConfig) (*sql.DB, *Failure) {
 	if strings.TrimSpace(cfg.Host) == "" || strings.TrimSpace(cfg.User) == "" || cfg.Port < 1 || cfg.Port > 65535 || len(cfg.Host) > 255 || len(cfg.User) > 256 || len(cfg.Database) > 256 || len(cfg.Password) > 4096 {
 		return nil, failure("validation", "Enter a valid host, port (1–65535), and username.")
 	}
+	var connector driver.Connector
+	var err error
+	switch cfg.Engine {
+	case "", engineMySQL:
+		connector, err = mysqlConnector(cfg)
+	case enginePostgres:
+		if cfg.Database == "" || strings.ContainsAny(cfg.Host, "/\\,\x00") {
+			return nil, failure("validation", "PostgreSQL requires a TCP host and database name.")
+		}
+		connector, err = postgresConnector(cfg)
+	default:
+		return nil, failure("validation", "Choose a supported database engine.")
+	}
+	if err != nil {
+		return nil, failure("validation", "The connection configuration is invalid.")
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxIdleTime(5 * time.Minute)
+	if err = db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, safeError(err)
+	}
+	return db, nil
+}
+func mysqlConnector(cfg ConnectionConfig) (driver.Connector, error) {
 	c := mysql.NewConfig()
 	c.Net = "tcp"
 	c.Addr = net.JoinHostPort(strings.TrimSpace(cfg.Host), strconv.Itoa(cfg.Port))
@@ -127,21 +167,14 @@ func openDB(ctx context.Context, cfg ConnectionConfig) (*sql.DB, *Failure) {
 	if cfg.TLS {
 		c.TLSConfig = "true"
 	}
-	connector, err := mysql.NewConnector(c)
-	if err != nil {
-		return nil, failure("validation", "The connection configuration is invalid.")
-	}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(2)
-	db.SetConnMaxIdleTime(5 * time.Minute)
-	if err = db.PingContext(ctx); err != nil {
-		db.Close()
-		return nil, safeError(err)
-	}
-	return db, nil
+	return mysql.NewConnector(c)
 }
+
 func (s *Service) Connect(cfg ConnectionConfig, testOnly bool) ConnectionReply {
+	cfg.Host = strings.TrimSpace(cfg.Host)
+	if cfg.Engine == "" {
+		cfg.Engine = engineMySQL
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 	defer cancel()
 	select {
@@ -155,7 +188,11 @@ func (s *Service) Connect(cfg ConnectionConfig, testOnly bool) ConnectionReply {
 		return ConnectionReply{Error: fail}
 	}
 	var version string
-	if err := db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
+	versionSQL := "SELECT VERSION()"
+	if cfg.Engine == enginePostgres {
+		versionSQL = "SELECT 'PostgreSQL ' || pg_catalog.current_setting('server_version')"
+	}
+	if err := db.QueryRowContext(ctx, versionSQL).Scan(&version); err != nil {
 		db.Close()
 		return ConnectionReply{Error: safeError(err)}
 	}
@@ -166,7 +203,7 @@ func (s *Service) Connect(cfg ConnectionConfig, testOnly bool) ConnectionReply {
 	if len(name) > 100 {
 		name = name[:100]
 	}
-	info := ConnectionInfo{ID: uuid.NewString(), Name: name, Address: net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)), Version: version, Database: cfg.Database, TLS: cfg.TLS}
+	info := ConnectionInfo{Engine: cfg.Engine, ID: uuid.NewString(), Name: name, Address: net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)), Version: version, Database: cfg.Database, TLS: cfg.TLS}
 	if testOnly {
 		db.Close()
 		info.ID = ""
@@ -179,7 +216,7 @@ func (s *Service) Connect(cfg ConnectionConfig, testOnly bool) ConnectionReply {
 		return ConnectionReply{Error: failure("limit", "Close an existing connection before opening another (maximum 4).")}
 	}
 	connCtx, connCancel := context.WithCancel(s.ctx)
-	s.connections[info.ID] = &connection{info: info, db: db, ctx: connCtx, cancel: connCancel}
+	s.connections[info.ID] = &connection{info: info, historyKey: connectionHistoryKey(cfg), db: db, ctx: connCtx, cancel: connCancel}
 	return ConnectionReply{Connection: &info}
 }
 func (s *Service) connection(id string) (*connection, *Failure) {
@@ -257,7 +294,11 @@ func (s *Service) ListSchemas(id string) MetadataReply {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	rows, err := c.db.QueryContext(ctx, "SHOW DATABASES")
+	statement := "SHOW DATABASES"
+	if c.info.Engine == enginePostgres {
+		statement = postgresSchemas
+	}
+	rows, err := c.db.QueryContext(ctx, statement)
 	if err != nil {
 		return MetadataReply{Error: safeError(err)}
 	}
@@ -288,7 +329,11 @@ func (s *Service) ListTables(id, schema string) MetadataReply {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	rows, err := c.db.QueryContext(ctx, "SELECT TABLE_NAME,TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME LIMIT 2001", schema)
+	statement := "SELECT TABLE_NAME,TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME LIMIT 2001"
+	if c.info.Engine == enginePostgres {
+		statement = postgresTables
+	}
+	rows, err := c.db.QueryContext(ctx, statement, schema)
 	if err != nil {
 		return MetadataReply{Error: safeError(err)}
 	}
@@ -324,7 +369,12 @@ func (s *Service) OpenEditor(id, schema string) ActionReply {
 		return ActionReply{Error: safeError(err)}
 	}
 	if schema != "" {
-		if _, err = conn.ExecContext(ctx, "USE "+values.QuoteIdentifier(schema)); err != nil {
+		if c.info.Engine == enginePostgres {
+			err = setPostgresEditorSchema(ctx, conn, schema)
+		} else {
+			_, err = conn.ExecContext(ctx, "USE "+values.QuoteIdentifier(schema))
+		}
+		if err != nil {
 			discardConnection(conn)
 			return ActionReply{Error: safeError(err)}
 		}
@@ -342,7 +392,7 @@ func (s *Service) OpenEditor(id, schema string) ActionReply {
 		return ActionReply{Error: failure("limit", "Close an editor before opening another (maximum 6 per connection, 8 total).")}
 	}
 	editorID := uuid.NewString()
-	s.editors[editorID] = &editor{connectionID: id, conn: conn}
+	s.editors[editorID] = &editor{connectionID: id, schema: schema, conn: conn}
 	return ActionReply{ID: editorID}
 }
 func (s *Service) CloseEditor(id string) ActionReply {
@@ -409,11 +459,17 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 	}
 	e.busy = true
 	s.mu.Unlock()
+	var historyError *Failure
+	if req.RecordHistory && s.history != nil {
+		historyError = s.history.record(c.historyKey, e.schema, req)
+	}
 	go func() {
 		start := time.Now()
 		var result *QueryResult
 		var err error
-		if req.Mode == "statement" {
+		if c.info.Engine == enginePostgres {
+			result, err = executePostgres(ctx, e.conn, req.SQL, req.Mode)
+		} else if req.Mode == "statement" {
 			var r sql.Result
 			r, err = e.conn.ExecContext(ctx, req.SQL)
 			if err == nil {
@@ -431,10 +487,21 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		}
 		s.finish(o, e, result, err, ctx)
 	}()
-	return ActionReply{ID: o.view.ID}
+	return ActionReply{ID: o.view.ID, HistoryError: historyError}
 }
 func (s *Service) StartInspection(id, schema, table string) ActionReply {
-	if schema == "" || table == "" || len(schema) > 256 || len(table) > 256 {
+	return s.startInspection(id, schema, table, PostgresPreviewRequest{})
+}
+
+func (s *Service) StartPostgresPreview(req PostgresPreviewRequest) ActionReply {
+	if fail := req.validate(); fail != nil {
+		return ActionReply{Error: fail}
+	}
+	return s.startInspection(req.ConnectionID, req.Schema, req.Table, req)
+}
+
+func (s *Service) startInspection(id, schema, table string, preview PostgresPreviewRequest) ActionReply {
+	if schema == "" || table == "" || len(schema) > 256 || len(table) > 256 || strings.ContainsRune(schema, 0) || strings.ContainsRune(table, 0) {
 		return ActionReply{Error: failure("validation", "Choose a schema and table.")}
 	}
 	s.mu.Lock()
@@ -443,8 +510,12 @@ func (s *Service) StartInspection(id, schema, table string) ActionReply {
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
+	if c.info.Engine != enginePostgres && preview.hasOptions() {
+		s.mu.Unlock()
+		return ActionReply{Error: failure("validation", "This preview supports filters and sorting on PostgreSQL.")}
+	}
 	o, ctx, fail := s.register(c, "")
-	if o != nil {
+	if o != nil && c.info.Engine != enginePostgres {
 		o.inspection = &inspectionTarget{schema: schema, table: table}
 	}
 	s.mu.Unlock()
@@ -454,16 +525,22 @@ func (s *Service) StartInspection(id, schema, table string) ActionReply {
 	go func() {
 		start := time.Now()
 		var result *QueryResult
-		tx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err == nil {
-			defer tx.Rollback()
-			result, err = inspectTable(ctx, tx, inspectionTarget{schema: schema, table: table})
-			if result != nil {
-				result.ElapsedMS = time.Since(start).Milliseconds()
-				encoded, _ := json.Marshal(result)
-				if len(encoded) > MaxResultBytes {
-					result, err = nil, errResultLimit
-				}
+		var err error
+		if c.info.Engine == enginePostgres {
+			result, err = inspectPostgres(ctx, c.db, schema, table, preview)
+		} else {
+			var tx *sql.Tx
+			tx, err = c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err == nil {
+				defer tx.Rollback()
+				result, err = inspectTable(ctx, tx, inspectionTarget{schema: schema, table: table})
+			}
+		}
+		if result != nil {
+			result.ElapsedMS = time.Since(start).Milliseconds()
+			encoded, _ := json.Marshal(result)
+			if len(encoded) > MaxResultBytes {
+				result, err = nil, errResultLimit
 			}
 		}
 		s.finish(o, nil, result, err, ctx)
@@ -486,7 +563,7 @@ func (s *Service) finish(o *operation, e *editor, result *QueryResult, err error
 	lost := false
 	if e != nil && err != nil {
 		var me *mysql.MySQLError
-		lost = !errors.As(err, &me) && !errors.Is(err, errResultLimit) && !errors.Is(err, errMultipleResults)
+		lost = !errors.As(err, &me) && !postgresErrorKeepsSession(err) && !errors.Is(err, errResultLimit) && !errors.Is(err, errMultipleResults)
 		if lost {
 			fail.SessionLost = true
 			fail.OutcomeUnknown = true
