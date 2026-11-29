@@ -255,7 +255,13 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Verify that SQL mode and PostgreSQL preview page size persist through a native app restart. [Native workflow checks](testing-m1.md#postgresql-creation-row-drafts-transactions-and-pagination)
 - [x] Verify table rename for PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11 using live fixtures and quoted identifiers. Browser tests cover DDL review, saved query editing, and explorer refresh.
 - [x] Verify table rename and the matching saved-query review prompt in the packaged macOS app (user-confirmed, 2026-11-29). [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
-- [ ] Add table creation, editing, and deletion across PostgreSQL, MariaDB, and MySQL, with engine-specific SQL review and explicit deletion confirmation.
+- [x] Verify table deletion, exact-name confirmation, and foreign-key failure against the three disposable fixtures.
+- [x] Verify native table deletion and saved-query review (user-confirmed, 2026-11-29).
+- [x] Verify guided table creation, generated IDs, and literal defaults on PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11.
+- [x] Verify native table creation (user-confirmed, 2026-11-29).
+- [x] Verify transactional row insertion, typed edits, and conflict-checked deletion on all three live fixtures.
+- [x] Verify native cross-engine row editing, including Add row, server defaults, NULL, empty text, and queued row deletion (user-confirmed, 2026-11-29). [Native test steps](testing-m1.md#cross-engine-row-editing)
+- [ ] Add table definition editing across PostgreSQL, MariaDB, and MySQL with engine-specific SQL review.
 - [ ] Support all server-valid column types in each engine’s creation and editing forms.
 - [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 

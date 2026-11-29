@@ -96,10 +96,7 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
-	if (len(req.Inserts) > 0 || len(req.Deletes) > 0) && c.info.Engine != enginePostgres {
-		s.mu.Unlock()
-		return ActionReply{Error: failure("validation", "Adding or deleting rows from a preview requires PostgreSQL.")}
-	}
+
 	target, snapshot := *preview.inspection, preview.view.Result
 	o, ctx, fail := s.register(c, "")
 	if fail != nil {
@@ -116,7 +113,7 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 		if c.info.Engine == enginePostgres {
 			result, err = applyPostgresDrafts(ctx, c.db, target, snapshot, req)
 		} else {
-			result, err = applyDrafts(ctx, c.db, target, snapshot, req.Changes)
+			result, err = applyDrafts(ctx, c.db, target, snapshot, req)
 		}
 		var unknown *applyFailure
 		if err != nil && (!errors.As(err, &unknown) || !unknown.failure.OutcomeUnknown) {
@@ -132,10 +129,26 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 	return ActionReply{ID: o.view.ID}
 }
 
-func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snapshot *QueryResult, changes []DraftChange) (*QueryResult, error) {
-	batch, err := prepareUpdates(snapshot, changes)
-	if err != nil {
-		return nil, err
+func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snapshot *QueryResult, req ApplyRequest) (*QueryResult, error) {
+	var batch []rowUpdate
+	if len(req.Changes) > 0 {
+		var err error
+		batch, err = prepareUpdates(snapshot, req.Changes)
+		if err != nil {
+			return nil, err
+		}
+	}
+	deleted := make(map[int]bool, len(req.Deletes))
+	for _, position := range req.Deletes {
+		if deleted[position] {
+			return nil, &applyFailure{failure("validation", "A row can only be deleted once per batch.")}
+		}
+		deleted[position] = true
+	}
+	for _, row := range batch {
+		if deleted[row.position] {
+			return nil, &applyFailure{failure("validation", "A row cannot be updated and deleted in the same batch.")}
+		}
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -172,6 +185,16 @@ func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snaps
 			return nil, err
 		}
 	}
+	for _, position := range req.Deletes {
+		if err := deleteMySQLRow(ctx, tx, table, snapshot, position); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range req.Inserts {
+		if err := insertMySQLRow(ctx, tx, table, current, row); err != nil {
+			return nil, err
+		}
+	}
 	for _, row := range batch {
 		if err = matchRow(ctx, tx, table, row, true); err != nil {
 			return nil, err
@@ -183,7 +206,7 @@ func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snaps
 	if err = tx.Commit(); err != nil {
 		return nil, unknownDraftCommit()
 	}
-	return &QueryResult{AffectedRows: strconv.Itoa(len(batch))}, nil
+	return &QueryResult{AffectedRows: strconv.Itoa(len(batch) + len(req.Inserts) + len(req.Deletes))}, nil
 }
 
 func unknownDraftCommit() error {
@@ -231,7 +254,7 @@ func prepareUpdates(snapshot *QueryResult, changes []DraftChange) ([]rowUpdate, 
 		return primaryKeyBinding(name, cell)
 	}, func(name string) (string, string) {
 		identifier := values.QuoteIdentifier(name)
-		return identifier, "CAST(CONVERT(" + identifier + " USING utf8mb4) AS BINARY)"
+		return identifier, mysqlColumnBytes(name)
 	})
 }
 
@@ -342,7 +365,12 @@ func draftValueSupported(table *TableMetadata, column TableColumn, original Cell
 		return false
 	}
 	if table.Engine != "PostgreSQL" {
-		return writableText(column.DataType) && (original.Kind == "text" || original.Kind == "null")
+		switch original.Kind {
+		case "text", "integer", "decimal", "temporal", "null":
+			return mysqlInsertType(column.DataType) != ""
+		default:
+			return false
+		}
 	}
 	return postgresInputType(column.postgresOID) != ""
 }

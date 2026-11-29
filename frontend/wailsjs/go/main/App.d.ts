@@ -44,7 +44,9 @@ export function ListTables(arg1:string,arg2:string):Promise<application.Metadata
 
 export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionReply>;
 
-export function PreviewPostgresCreate(arg1:application.CreatePostgresRequest):Promise<application.CreatePreview>;
+export function PreviewCreateObject(arg1:application.CreateObjectRequest):Promise<application.CreatePreview>;
+
+export function PreviewTableDrop(arg1:application.DropTableRequest):Promise<application.CreatePreview>;
 
 export function PreviewTableRename(arg1:application.RenameTableRequest):Promise<application.CreatePreview>;
 
@@ -64,13 +66,15 @@ export function SetRecoveryEnabled(arg1:boolean):Promise<application.RecoveryRep
 
 export function StartApply(arg1:application.ApplyRequest):Promise<application.ActionReply>;
 
+export function StartCreateObject(arg1:application.CreateObjectRequest):Promise<application.ActionReply>;
+
 export function StartExecution(arg1:application.ExecutionRequest):Promise<application.ActionReply>;
 
 export function StartInspection(arg1:string,arg2:string,arg3:string):Promise<application.ActionReply>;
 
-export function StartPostgresCreate(arg1:application.CreatePostgresRequest):Promise<application.ActionReply>;
-
 export function StartPostgresPreview(arg1:application.PostgresPreviewRequest):Promise<application.ActionReply>;
+
+export function StartTableDrop(arg1:application.DropTableRequest):Promise<application.ActionReply>;
 
 export function StartTableRename(arg1:application.RenameTableRequest):Promise<application.ActionReply>;
 

@@ -68,6 +68,13 @@ async function bridge(page: Page) {
       SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
         ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
       ]),
+      PreviewTableDrop: async (request: any) => ({
+        sql: `DROP TABLE \`${request.schema}\`.\`${request.table}\``, error: null,
+      }),
+      StartTableDrop: async (request: any) => {
+        tableNames.splice(tableNames.indexOf(request.table), 1)
+        return start(rows(0))
+      },
       PreviewTableRename: async (request: any) => ({
         sql: `ALTER TABLE ${request.table} RENAME TO ${request.newName}`, error: null,
       }),
@@ -174,10 +181,11 @@ async function bridge(page: Page) {
         editors.delete(id)
         return { error: null }
       },
-      PreviewPostgresCreate: async (request: any) => ({
-        sql: `CREATE SCHEMA "${request.schema}"`, error: null,
+      PreviewCreateObject: async (request: any) => ({
+        sql: request.table ? `CREATE TABLE ${request.schema}.${request.table}` : `CREATE SCHEMA "${request.schema}"`, error: null,
       }),
-      StartPostgresCreate: async (request: any) => {
+      StartCreateObject: async (request: any) => {
+        if (request.table) tableNames.push(request.table)
         ;(window as any).__creation = request
         return start(rows(0))
       },
@@ -234,6 +242,17 @@ async function bridge(page: Page) {
               ],
             ],
           })
+        if (table === 'editable_samples') {
+          const result = rows(2)
+          return start({
+            ...result,
+            table: { engine: 'InnoDB', primaryKey: ['id'], editCandidate: true, insertCandidate: true, deleteCandidate: true,
+              readOnlyReason: '', columns: [
+                { name: 'id', dataType: 'int', nullable: false },
+                { name: 'label', dataType: 'varchar', nullable: true, insertable: true },
+              ] },
+          })
+        }
         return start({
           ...rows(table === 'empty_table' ? 0 : 500),
           table: { engine: 'InnoDB', primaryKey: ['id'], columns: [
@@ -795,3 +814,64 @@ test('renames a table and explicitly updates matching saved SQL', async ({ page 
   await expect(page.getByRole('tab', { name: /renamed_grid/ })).toBeVisible()
   await expect(page.getByRole('button', { name: '▦ renamed_grid', exact: true })).toBeVisible()
 })
+
+test('reviews a table drop and requires the exact name before submitting', async ({ page }) => {
+  await connect(page)
+  await page.evaluate(() => sessionStorage.setItem('mock-saved-queries', JSON.stringify([
+    { id: 'match', name: 'Fixture lookup', schema: 'querylight_test', mode: 'rows', sql: 'SELECT * FROM empty_table' },
+  ])))
+  await page.getByRole('button', { name: '▦ empty_table', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete table', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete table' })
+  await expect(dialog).toContainText('DROP TABLE `querylight_test`.`empty_table`')
+  await expect(dialog).toContainText('Fixture lookup')
+  const confirm = dialog.getByRole('button', { name: 'Delete table', exact: true })
+  await expect(confirm).toBeDisabled()
+  await dialog.getByLabel('Type the table name to confirm').fill('EMPTY_TABLE')
+  await expect(confirm).toBeDisabled()
+  await dialog.getByLabel('Type the table name to confirm').fill('empty_table')
+  await confirm.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: /empty_table/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '▦ empty_table', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('mock-saved-queries')!))).toHaveLength(1)
+})
+
+for (const fixture of ['MariaDB :13306', 'MySQL :13307']) {
+  test(`creates a table from the explorer on ${fixture}`, async ({ page }) => {
+    await page.getByRole('button', { name: fixture, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: 'New table', exact: true }).click()
+    const create = page.getByRole('dialog', { name: 'Create table' })
+    await create.getByLabel('Table name').fill('creation_smoke')
+    await create.getByLabel('Name', { exact: true }).fill('id')
+    await create.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bigint')
+    await create.getByLabel('Primary key').check()
+    await create.getByRole('combobox', { name: 'Default', exact: true }).selectOption('identity')
+    await create.getByRole('button', { name: 'Review SQL' }).click()
+    await expect(create).toContainText('CREATE TABLE querylight_test.creation_smoke')
+    await create.getByRole('button', { name: 'Create table', exact: true }).click()
+    await expect(page.getByRole('button', { name: '▦ creation_smoke', exact: true })).toBeVisible()
+  })
+}
+
+for (const fixture of ['MariaDB :13306', 'MySQL :13307']) {
+  test(`queues and applies inserts and deletions on ${fixture}`, async ({ page }) => {
+    await page.getByRole('button', { name: fixture, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
+    await page.getByRole('button', { name: 'Add row', exact: true }).click()
+    const insert = page.getByRole('dialog', { name: 'Add row' })
+    await insert.getByRole('combobox', { name: 'Use' }).selectOption('value')
+    await insert.getByRole('button', { name: 'Queue row' }).click()
+    await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+    await page.getByRole('button', { name: 'Queue row deletion' }).click()
+    await page.getByRole('button', { name: 'Review Changes' }).click()
+    const review = page.getByRole('dialog', { name: 'Review local drafts' })
+    await expect(review).toContainText('(empty text)')
+    await expect(review).toContainText('Delete preview row 1')
+    await review.getByRole('button', { name: 'Back to table' }).click()
+    await page.getByRole('button', { name: 'Apply Changes' }).click()
+    await expect(page.getByText('Changes applied to 2 rows.')).toBeVisible()
+  })
+}

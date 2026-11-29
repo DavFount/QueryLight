@@ -84,6 +84,8 @@ func postgresFailure(err error) *Failure {
 		return failure("schema", "The selected database or schema does not exist or is unavailable.")
 	case "42601":
 		return failure("sql", "PostgreSQL rejected the SQL syntax. Run one statement at a time.")
+	case "2BP01":
+		return failure("dependency", "Other database objects depend on this table. Resolve those dependencies before deleting it.")
 	case "42P01":
 		return failure("table", "The referenced table does not exist.")
 	case "23505":

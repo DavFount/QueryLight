@@ -212,3 +212,28 @@ Use the disposable Compose fixtures. The fixture application's role may create t
 3. In **Review saved queries**, open the matching saved query and update its table reference. Choose **Save SQL**. Confirm the unrelated query is absent from the review.
 4. Choose **Done**. Confirm the explorer and table tab show the new name and the row is intact. Open the edited query from **Saved queries** and run it manually.
 5. Repeat on the other two engines.
+
+## Cross-engine table deletion
+
+Use a disposable fixture. Table deletion permanently removes the table and its data.
+
+1. Open a disposable table with at least one row and save a named query that references it. Open **Delete table** and verify the reviewed SQL identifies the intended schema and table, and the saved query appears as a possible reference.
+2. Type an incorrect name and verify **Delete table** stays disabled. Cancel and refresh the preview to verify the table still exists.
+3. Reopen the dialog, type the exact name, and confirm. Verify the table tab closes and the explorer no longer lists the table. Verify the saved query remains available for editing.
+4. Repeat on PostgreSQL, MariaDB, and MySQL. For a dependency check, use a disposable parent table referenced by a child table’s foreign key. Verify the app reports the dependency and the parent remains.
+
+## Create tables on MariaDB and MySQL
+
+1. Connect to a disposable MariaDB fixture and select the `querylight_test` database. Click **New table** in the explorer.
+2. Enter a fresh table name such as `create_table_smoke`. Add an `id` column using `bigint`, select **Primary key**, and choose **Auto increment** under Default. Add a nullable `note` column using `varchar(255)` with a literal default.
+3. Click **Review SQL**. Confirm the SQL targets the selected database and includes the primary key, `AUTO_INCREMENT`, and `ENGINE=InnoDB`. Click **Create table** and verify it appears in the explorer.
+4. In the fixture SQL editor, run `INSERT INTO create_table_smoke (id) VALUES (DEFAULT);` using your actual table name. Open or refresh the table preview and verify the generated ID and note default.
+5. Repeat on the MySQL fixture and verify the existing PostgreSQL **New table** and **New schema** actions still appear on its connection.
+
+## Cross-engine row editing
+
+1. Open a disposable table with an auto-generated integer primary key and nullable text with a literal default. The test table from [Create tables on MariaDB and MySQL](#create-tables-on-mariadb-and-mysql) works.
+2. Use **Add row** to queue three rows. Leave the key on Server default for all three. For the text column, choose Server default, NULL, and Value with a blank input respectively.
+3. Open **Review Changes**, choose **Apply Changes**, and verify the generated keys and distinct text values.
+4. Select a cell in one of the new rows, choose **Queue row deletion**, review, and apply. Confirm the selected row disappears.
+5. On a table with a separate integer column, use **Edit local draft** to set it to `42`. Apply and verify the stored value. Repeat on the other engines.

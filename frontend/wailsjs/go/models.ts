@@ -316,14 +316,14 @@ export namespace application {
 	        this.defaultValue = source["defaultValue"];
 	    }
 	}
-	export class CreatePostgresRequest {
+	export class CreateObjectRequest {
 	    connectionID: string;
 	    schema: string;
 	    table: string;
 	    columns: CreateColumn[];
 	
 	    static createFrom(source: any = {}) {
-	        return new CreatePostgresRequest(source);
+	        return new CreateObjectRequest(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -385,6 +385,24 @@ export namespace application {
 		}
 	}
 	
+	export class DropTableRequest {
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    confirmation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DropTableRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.confirmation = source["confirmation"];
+	    }
+	}
 	export class ExecutionRequest {
 	    transaction?: string;
 	    recordHistory?: boolean;

@@ -86,12 +86,12 @@ func (a *App) StartApply(req application.ApplyRequest) application.ActionReply {
 	return a.service.StartApply(req)
 }
 
-func (a *App) PreviewPostgresCreate(req application.CreatePostgresRequest) application.CreatePreview {
-	return application.PreviewPostgresCreate(req)
+func (a *App) PreviewCreateObject(req application.CreateObjectRequest) application.CreatePreview {
+	return a.service.PreviewCreateObject(req)
 }
 
-func (a *App) StartPostgresCreate(req application.CreatePostgresRequest) application.ActionReply {
-	return a.service.StartPostgresCreate(req)
+func (a *App) StartCreateObject(req application.CreateObjectRequest) application.ActionReply {
+	return a.service.StartCreateObject(req)
 }
 
 func (a *App) GetPreferences() application.PreferencesReply {
@@ -108,4 +108,12 @@ func (a *App) PreviewTableRename(req application.RenameTableRequest) application
 
 func (a *App) StartTableRename(req application.RenameTableRequest) application.ActionReply {
 	return a.service.StartTableRename(req)
+}
+
+func (a *App) PreviewTableDrop(req application.DropTableRequest) application.CreatePreview {
+	return a.service.PreviewTableDrop(req)
+}
+
+func (a *App) StartTableDrop(req application.DropTableRequest) application.ActionReply {
+	return a.service.StartTableDrop(req)
 }

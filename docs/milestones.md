@@ -32,7 +32,7 @@ Named saved queries are implemented in the connected workspace. Save SQL intenti
 
 Prioritize the [queued table editing workflow](ui-design.md): local drafts, visible pending changes, review/discard, and Ctrl+S/Apply Changes. Ship transactional batch application and conflict feedback before broader manual transaction controls.
 
-Text/NULL update drafts, review/discard, per-tab counts, navigation guards, and transactional apply are implemented. Fixture tests cover schema drift, concurrent changes, and rollback on both engines. PostgreSQL also supports typed edits, queued inserts and deletes, and explicit transaction controls. MariaDB and MySQL retain text/NULL updates.
+Text/NULL update drafts, review/discard, per-tab counts, navigation guards, and transactional apply are implemented. Fixture tests cover schema drift, concurrent changes, and rollback on both engines. All three engines support queued inserts, supported typed edits, and conflict-checked deletes on eligible tables. PostgreSQL also has explicit editor transaction controls.
 
 Explicit transactions and table editing with reliable row identity/conflict feedback. Test DDL implicit commits, connection loss, and uncertain write outcomes. Later milestones cover SSH, data transfer, and server diagnostics.
 
@@ -56,10 +56,17 @@ The explorer and table-tab workflows below are implemented. Automated PostgreSQL
 
 Table rename uses reviewed DDL and refreshes the explorer and open table tab. After a rename, Querylight offers saved queries on the current connection that mention the previous name for individual review and editing. [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
 
-1. **Create and edit tables** in PostgreSQL, MariaDB, and MySQL. Open existing column definitions and review the generated engine-specific DDL before applying changes. Cover table and column renames, column addition and removal, type changes, defaults, nullability, keys, indexes, and constraints.
-2. **Delete tables** on all three engines. Show the fully qualified target and require explicit confirmation. Surface dependency and permission errors. Account for each engine’s DDL transaction behavior.
+1. **Create and edit tables** in PostgreSQL, MariaDB, and MySQL. Guided creation supports common types on all three engines. For editing, open existing column definitions and review the generated engine-specific DDL before applying changes. Cover table and column renames, column addition and removal, type changes, defaults, nullability, keys, indexes, and constraints.
+2. **Delete tables** on all three engines. Review the fully qualified target, generated SQL, and saved-query references, then type the exact table name to confirm. PostgreSQL uses RESTRICT. MariaDB and MySQL use regular DROP TABLE with engine-enforced constraints. [Native test steps](testing-m1.md#cross-engine-table-deletion)
 3. **Support all valid column types** in both forms for the connected engine and server version. Use the PostgreSQL catalog for built-ins, arrays, enums, domains, composites, and installed extension types. Use version-aware MySQL and MariaDB type definitions, including engine-specific types. Support type arguments such as length, precision, and enum members. Validate against the connected server.
-4. **Complete row-management parity.** Bring reviewed row insertion, typed editing, and deletion to all three engines, preserving values and checking conflicts where the engine supports transactional writes.
+4. **Row management.** Reviewed row insertion, supported typed editing, and conflict-checked deletion are available on all three engines. Type-specific controls and coverage will expand with the shared table designer.
+
+### Remaining engine parity
+
+- Add MariaDB and MySQL server-side filters, sorting, and keyed pagination to match the PostgreSQL preview workflow.
+- Add explicit MariaDB and MySQL editor transaction controls and report implicit commits.
+- Add database creation for MariaDB and MySQL, corresponding to PostgreSQL schema creation within a connected database. Add PostgreSQL database creation as a separate administrator action.
+- Track feature availability per engine as the table designer, account tools, and administration workflows land.
 
 ## Permissions and account management
 

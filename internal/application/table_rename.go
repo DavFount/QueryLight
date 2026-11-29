@@ -18,24 +18,44 @@ type RenameTableRequest struct {
 }
 
 func renameTableSQL(engine string, req RenameTableRequest) CreatePreview {
-	for _, name := range []string{req.Schema, req.Table, req.NewName} {
-		if strings.TrimSpace(name) == "" || !validPreviewColumn(name) ||
-			(engine == enginePostgres && len(name) > 63) ||
-			(engine != enginePostgres && utf8.RuneCountInString(name) > 64) {
-			return CreatePreview{Error: failure("validation", "Enter valid schema and table names within the server identifier limit.")}
-		}
+	if !validTableNames(engine, req.Schema, req.Table, req.NewName) {
+		return invalidTableNames()
 	}
 	if req.NewName == req.Table {
 		return CreatePreview{Error: failure("validation", "Enter a different table name.")}
 	}
+	source := qualifiedTableName(engine, req.Schema, req.Table)
+	target := qualifiedTableName(engine, req.Schema, req.NewName)
 	if engine == enginePostgres {
-		return CreatePreview{SQL: "ALTER TABLE " + pgx.Identifier{req.Schema, req.Table}.Sanitize() +
-			" RENAME TO " + pgx.Identifier{req.NewName}.Sanitize()}
+		target = pgx.Identifier{req.NewName}.Sanitize()
 	}
-	table := func(name string) string {
-		return values.QuoteIdentifier(req.Schema) + "." + values.QuoteIdentifier(name)
+	return CreatePreview{SQL: "ALTER TABLE " + source + " RENAME TO " + target}
+}
+
+func validTableNames(engine string, names ...string) bool {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" || !validPreviewColumn(name) ||
+			(engine == enginePostgres && len(name) > 63) ||
+			(engine != enginePostgres && utf8.RuneCountInString(name) > 64) {
+			return false
+		}
 	}
-	return CreatePreview{SQL: "ALTER TABLE " + table(req.Table) + " RENAME TO " + table(req.NewName)}
+	return true
+}
+
+func invalidTableNames() CreatePreview {
+	return CreatePreview{Error: failure("validation", "Enter valid schema and table names within the server identifier limit.")}
+}
+
+func quoteTableIdentifier(engine, name string) string {
+	if engine == enginePostgres {
+		return pgx.Identifier{name}.Sanitize()
+	}
+	return values.QuoteIdentifier(name)
+}
+
+func qualifiedTableName(engine, schema, name string) string {
+	return quoteTableIdentifier(engine, schema) + "." + quoteTableIdentifier(engine, name)
 }
 
 func (s *Service) PreviewTableRename(req RenameTableRequest) CreatePreview {
@@ -47,13 +67,17 @@ func (s *Service) PreviewTableRename(req RenameTableRequest) CreatePreview {
 }
 
 func (s *Service) StartTableRename(req RenameTableRequest) ActionReply {
+	return s.startTableDDL(req.ConnectionID, func(engine string) CreatePreview { return renameTableSQL(engine, req) }, "Table renamed.", "rename_unknown", "Rename could not be confirmed. Refresh the explorer before retrying.")
+}
+
+func (s *Service) startTableDDL(connectionID string, render func(string) CreatePreview, notice, unknownCode, unknownMessage string) ActionReply {
 	s.mu.Lock()
-	c := s.connections[req.ConnectionID]
+	c := s.connections[connectionID]
 	if c == nil {
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
-	preview := renameTableSQL(c.info.Engine, req)
+	preview := render(c.info.Engine)
 	if preview.Error != nil {
 		s.mu.Unlock()
 		return ActionReply{Error: preview.Error}
@@ -67,11 +91,11 @@ func (s *Service) StartTableRename(req RenameTableRequest) ActionReply {
 		_, err := c.db.ExecContext(ctx, preview.SQL)
 		var mysqlError *mysql.MySQLError
 		if err != nil && !postgresErrorKeepsSession(err) && !errors.As(err, &mysqlError) {
-			outcome := failure("rename_unknown", "Rename could not be confirmed. Refresh the explorer before retrying.")
+			outcome := failure(unknownCode, unknownMessage)
 			outcome.OutcomeUnknown = true
 			err = &applyFailure{outcome}
 		}
-		s.finish(op, nil, &QueryResult{Notice: "Table renamed."}, err, ctx)
+		s.finish(op, nil, &QueryResult{Notice: notice}, err, ctx)
 	}()
 	return ActionReply{ID: op.view.ID}
 }

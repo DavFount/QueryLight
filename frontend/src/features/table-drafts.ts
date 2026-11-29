@@ -10,7 +10,10 @@ export interface Draft {
 }
 export type Drafts = Record<string, Draft>
 const postgresTypes = new Set(['text', 'varchar', 'int2', 'int4', 'int8', 'bool', 'numeric', 'date', 'uuid'])
-const textTypes = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'])
+const integerTypes = ['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint']
+const temporalTypes = ['date', 'datetime', 'timestamp', 'time', 'year']
+const mysqlTypes = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext',
+  ...integerTypes, ...temporalTypes, 'decimal', 'numeric'])
 export const draftKey = (row: number, col: number) => `${row}:${col}`
 export function rowIdentity(result: application.QueryResult, row: number): string | undefined {
   const keys = result.table?.primaryKey
@@ -26,9 +29,9 @@ export function draftReason(result: application.QueryResult, row: number, col: n
   if (!metadata || metadata.generated) return 'Generated or unknown columns are read-only.'
   if (result.table.primaryKey.includes(metadata.name)) return 'Primary-key editing is not supported yet.'
   const postgres = result.table.engine === 'PostgreSQL'
-  if (!(postgres ? postgresTypes : textTypes).has(metadata.dataType.toLowerCase())) return 'This column type is read-only.'
+  if (!(postgres ? postgresTypes : mysqlTypes).has(metadata.dataType.toLowerCase())) return 'This column type is read-only.'
   if (metadata.readOnly) return 'This connection cannot update the column.'
-  if (!cell || cell.unavailable || !(postgres ? ['text', 'null', 'integer', 'decimal', 'temporal'] : ['text', 'null']).includes(cell.kind)) return 'This value cannot be drafted losslessly.'
+  if (!cell || cell.unavailable || !['text', 'null', 'integer', 'decimal', 'temporal'].includes(cell.kind)) return 'This value cannot be drafted losslessly.'
   if (!rowIdentity(result, row)) return 'A complete integer, text, or binary primary key is required.'
   return ''
 }
@@ -41,8 +44,10 @@ export function stageDraft(result: application.QueryResult, drafts: Drafts, row:
   if (!isNull && new TextDecoder().decode(bytes) !== text) throw new Error('The value contains invalid Unicode.')
   if (bytes.length > 256 * 1024) throw new Error('Draft values are limited to 256 KiB per cell.')
   const original = result.rows[row][col]
-  const type = metadata.dataType
-  const kind = ['int2', 'int4', 'int8'].includes(type) ? 'integer' : type === 'numeric' ? 'decimal' : type === 'date' ? 'temporal' : 'text'
+  const type = metadata.dataType.toLowerCase()
+  const kind = original.kind !== 'null' ? original.kind
+    : [...integerTypes, 'int2', 'int4', 'int8'].includes(type) ? 'integer'
+    : ['decimal', 'numeric'].includes(type) ? 'decimal' : temporalTypes.includes(type) ? 'temporal' : 'text'
   const value: Cell = { kind: isNull ? 'null' : kind, value: isNull ? '' : text, unavailable: false, byteLength: bytes.length }
   const next = { ...drafts }
   const key = draftKey(row, col)

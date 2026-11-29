@@ -44,20 +44,20 @@ func TestLivePostgreSQLCreationAndTransactions(t *testing.T) {
 	}
 	schema, table := "editing_fixture", "flow_"+uuid.NewString()
 	relation := pgx.Identifier{schema, table}.Sanitize()
-	create := CreatePostgresRequest{ConnectionID: id, Schema: schema, Table: table, Columns: []CreateColumn{
+	create := CreateObjectRequest{ConnectionID: id, Schema: schema, Table: table, Columns: []CreateColumn{
 		{Name: "id", Type: "bigint", PrimaryKey: true, DefaultMode: "identity"},
 		{Name: "note", Type: "text", Nullable: true, DefaultMode: "value", DefaultValue: "It’s a \\ ' literal"},
 		{Name: "counted", Type: "integer", Nullable: true},
 		{Name: "flag", Type: "boolean", Nullable: true},
 	}}
-	created := finish(service.StartPostgresCreate(create), "")
+	created := finish(service.StartCreateObject(create), "")
 	service.ReleaseOperation(created.ID)
 	defer func() {
 		if _, err := db.ExecContext(ctx, "DROP TABLE "+relation); err != nil {
 			t.Error(err)
 		}
 	}()
-	finish(service.StartPostgresCreate(CreatePostgresRequest{ConnectionID: id, Schema: "denied_" + uuid.NewString()}), "permission")
+	finish(service.StartCreateObject(CreateObjectRequest{ConnectionID: id, Schema: "denied_" + uuid.NewString()}), "permission")
 	inspect := func(schema, table string, offset, size int) OperationView {
 		t.Helper()
 		return finish(service.StartPostgresPreview(PostgresPreviewRequest{ConnectionID: id, Schema: schema, Table: table, Offset: offset, PageSize: size}), "")

@@ -42,6 +42,7 @@ func tableMetadata(ctx context.Context, conn metadataReader, schema, table strin
 		c.Nullable = nullable == "YES"
 		upper := strings.ToUpper(c.Extra)
 		c.Generated = strings.Contains(upper, "VIRTUAL GENERATED") || strings.Contains(upper, "STORED GENERATED") || strings.Contains(upper, "PERSISTENT GENERATED")
+		c.Insertable = !c.Generated && mysqlInsertType(c.DataType) != ""
 		m.Columns = append(m.Columns, c)
 		if key {
 			m.PrimaryKey = append(m.PrimaryKey, c.Name)
@@ -51,6 +52,8 @@ func tableMetadata(ctx context.Context, conn metadataReader, schema, table strin
 		return nil, err
 	}
 	classifyTable(m, kind)
+	m.InsertCandidate = m.EditCandidate
+	m.DeleteCandidate = m.EditCandidate
 	return m, nil
 }
 

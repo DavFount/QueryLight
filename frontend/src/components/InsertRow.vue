@@ -27,7 +27,7 @@ function queue() {
   <dialog ref="dialog" class="confirm-dialog insert-row" aria-labelledby="insert-row-title" @cancel.prevent="emit('close')">
     <form @submit.prevent="queue">
       <h2 id="insert-row-title">Add row</h2>
-      <p>Fields left at Server default are omitted. PostgreSQL fills them using the column definition.</p>
+      <p>Fields left at Server default are omitted. The database fills them using the column definition.</p>
       <fieldset v-for="field in fields" :key="field.column.name">
         <legend>{{ field.column.name }} <small>{{ field.column.dataType }}</small></legend>
         <label>Use

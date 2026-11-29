@@ -86,8 +86,12 @@ export function OpenEditor(arg1, arg2) {
   return window['go']['main']['App']['OpenEditor'](arg1, arg2);
 }
 
-export function PreviewPostgresCreate(arg1) {
-  return window['go']['main']['App']['PreviewPostgresCreate'](arg1);
+export function PreviewCreateObject(arg1) {
+  return window['go']['main']['App']['PreviewCreateObject'](arg1);
+}
+
+export function PreviewTableDrop(arg1) {
+  return window['go']['main']['App']['PreviewTableDrop'](arg1);
 }
 
 export function PreviewTableRename(arg1) {
@@ -126,6 +130,10 @@ export function StartApply(arg1) {
   return window['go']['main']['App']['StartApply'](arg1);
 }
 
+export function StartCreateObject(arg1) {
+  return window['go']['main']['App']['StartCreateObject'](arg1);
+}
+
 export function StartExecution(arg1) {
   return window['go']['main']['App']['StartExecution'](arg1);
 }
@@ -134,12 +142,12 @@ export function StartInspection(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartInspection'](arg1, arg2, arg3);
 }
 
-export function StartPostgresCreate(arg1) {
-  return window['go']['main']['App']['StartPostgresCreate'](arg1);
-}
-
 export function StartPostgresPreview(arg1) {
   return window['go']['main']['App']['StartPostgresPreview'](arg1);
+}
+
+export function StartTableDrop(arg1) {
+  return window['go']['main']['App']['StartTableDrop'](arg1);
 }
 
 export function StartTableRename(arg1) {

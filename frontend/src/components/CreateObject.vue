@@ -2,14 +2,19 @@
 import { onMounted, ref } from 'vue'
 import { application } from '../../wailsjs/go/models'
 import { checked, db, message } from '../services/database'
-const props = defineProps<{ connectionID: string; database: string; schema: string; kind: 'schema' | 'table' }>()
+const props = defineProps<{ connectionID: string; engine: string; database: string; schema: string; kind: 'schema' | 'table' }>()
 const emit = defineEmits<{ close: []; created: [string] }>()
 const dialog = ref<HTMLDialogElement>()
 const schema = ref(props.kind === 'table' ? props.schema : '')
 const table = ref('')
 const columns = ref<application.CreateColumn[]>([])
-const types = ['text', 'integer', 'bigint', 'boolean', 'numeric', 'date', 'uuid', 'timestamp with time zone']
-const pending = ref<{ request: application.CreatePostgresRequest; sql: string }>()
+const postgres = props.engine === 'postgresql'
+const types = [
+  'text', 'integer', 'bigint', 'boolean', 'numeric', 'date',
+  ...(postgres ? ['uuid', 'timestamp with time zone'] :
+    ['varchar(255)', 'datetime', 'timestamp', 'decimal(20, 6)', 'json', 'blob', 'double']),
+]
+const pending = ref<{ request: application.CreateObjectRequest; sql: string }>()
 const busy = ref(false)
 const error = ref('')
 const unknown = ref(false)
@@ -30,11 +35,11 @@ async function review() {
   error.value = ''
   busy.value = true
   try {
-    const request = new application.CreatePostgresRequest({
+    const request = new application.CreateObjectRequest({
       connectionID: props.connectionID, schema: schema.value, table: table.value,
       columns: columns.value.map(column => new application.CreateColumn({ ...column })),
     })
-    const reply = checked(await db.PreviewPostgresCreate(request))
+    const reply = checked(await db.PreviewCreateObject(request))
     pending.value = { request, sql: reply.sql }
   } catch (reason) {
     error.value = message(reason)
@@ -49,7 +54,7 @@ async function create() {
   error.value = ''
   let operation = ''
   try {
-    operation = checked(await db.StartPostgresCreate(pending.value.request)).id
+    operation = checked(await db.StartCreateObject(pending.value.request)).id
     for (;;) {
       const reply = await db.GetOperation(operation)
       if (reply.status !== 'running') {
@@ -74,7 +79,7 @@ async function create() {
 <template>
   <dialog ref="dialog" class="confirm-dialog create-dialog" aria-labelledby="create-title" @cancel.prevent="!busy && emit('close')">
     <h2 id="create-title">Create {{ kind }}</h2>
-    <p>{{ database }}<template v-if="kind === 'table'"> / {{ schema }}</template></p>
+    <p><template v-if="postgres">{{ database }}<template v-if="kind === 'table'"> / </template></template>{{ kind === 'table' ? schema : '' }}</p>
     <form v-if="!pending" @submit.prevent="review">
       <label v-if="kind === 'schema'">Schema name <input v-model="schema" required /></label>
       <template v-else>
@@ -87,7 +92,7 @@ async function create() {
           <label><input v-model="column.nullable" :disabled="column.primaryKey" type="checkbox" /> Allow NULL</label>
           <label>Default <select v-model="column.defaultMode">
             <option value="none">None</option><option value="null">NULL</option>
-            <option value="value">Literal value</option><option value="identity">Identity</option>
+            <option value="value">Literal value</option><option value="identity">{{ postgres ? 'Identity' : 'Auto increment' }}</option>
           </select></label>
           <label v-if="column.defaultMode === 'value'">Literal value <input v-model="column.defaultValue" /></label>
           <button v-if="columns.length > 1" type="button" @click="removeColumn(index)">Remove column</button>

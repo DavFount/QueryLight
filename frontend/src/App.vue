@@ -2,8 +2,9 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import DropTable from './components/DropTable.vue'
 import RenameTable from './components/RenameTable.vue'
-import PostgresCreate from './components/PostgresCreate.vue'
+import CreateObject from './components/CreateObject.vue'
 import InsertRow from './components/InsertRow.vue'
 import DraftReview from './components/DraftReview.vue'
 import QueryHistory from './components/QueryHistory.vue'
@@ -137,6 +138,20 @@ function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: stri
 const addingRow = ref<Tab>()
 const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
 const renaming = ref<{ workspace: Workspace; tab: Tab }>()
+const dropping = ref<{ workspace: Workspace; tab: Tab }>()
+async function completeDrop() {
+  const target = dropping.value
+  dropping.value = undefined
+  if (!target || !workspaces.includes(target.workspace)) return
+  await Promise.all([closeTab(target.workspace, target.tab), loadTables(target.workspace)])
+}
+function checkDropOutcome() {
+  const target = dropping.value
+  if (!target) return
+  target.tab.result = undefined
+  target.tab.inspectionReady = false
+  void loadTables(target.workspace)
+}
 async function completeRename(name: string) {
   const target = renaming.value
   renaming.value = undefined
@@ -157,7 +172,7 @@ function checkRenameOutcome() {
   target.tab.inspectionReady = false
   void loadTables(target.workspace)
 }
-function createdPostgresObject(schema: string) {
+function createdObject(schema: string) {
   const target = creating.value?.workspace
   creating.value = undefined
   if (target && workspaces.includes(target)) {
@@ -1073,8 +1088,8 @@ onBeforeUnmount(() => {
             ↻
           </button>
         </div>
-        <div v-if="workspace.connection.engine === 'postgresql'" class="create-actions">
-          <button :disabled="workspace.metadataBusy || disconnecting" @click="creating = { workspace, kind: 'schema' }">New schema</button>
+        <div class="create-actions">
+          <button v-if="workspace.connection.engine === 'postgresql'" :disabled="workspace.metadataBusy || disconnecting" @click="creating = { workspace, kind: 'schema' }">New schema</button>
           <button :disabled="workspace.metadataBusy || disconnecting || !workspace.schema" @click="creating = { workspace, kind: 'table' }">New table</button>
         </div>
         <label class="schema-select"
@@ -1169,7 +1184,7 @@ onBeforeUnmount(() => {
               ></span
             ><span class="context-hint">{{
               activeTab.kind === 'sql' ? 'DEDICATED SQL SESSION'
-                : (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? (workspace.connection.engine === 'postgresql' ? 'TABLE DRAFTS' : 'TEXT DRAFTS') : 'READ-ONLY PREVIEW'
+                : (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? ((activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? 'TABLE DRAFTS' : 'TEXT DRAFTS') : 'READ-ONLY PREVIEW'
             }}</span>
           </div>
           <template v-if="activeTab.kind === 'sql'"
@@ -1267,10 +1282,13 @@ onBeforeUnmount(() => {
           </template>
           <div v-else class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
-            ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? (workspace.connection.engine === 'postgresql' ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
+            ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? ((activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
             ><button v-if="activeTab.tableType === 'BASE TABLE'"
               :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
               @click="renaming = { workspace, tab: activeTab }">Rename table</button
+            ><button v-if="activeTab.tableType === 'BASE TABLE'"
+              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
+              @click="dropping = { workspace, tab: activeTab }">Delete table</button
             ><button v-if="activeTab.result?.table?.insertCandidate" :disabled="!activeTab.inspectionReady || activeTab.busy || activeTab.error?.outcomeUnknown"
               @click="addingRow = activeTab">Add row</button
             ><button v-if="workspace.connection.engine === 'postgresql' && activeTab.result"
@@ -1391,9 +1409,11 @@ onBeforeUnmount(() => {
       @cancel="confirm = undefined"
       @accept="acceptConfirm"
     />
+    <DropTable v-if="dropping?.tab.table" :connectionID="dropping.workspace.connection.id" :engine="dropping.workspace.connection.engine ?? 'mysql'" :schema="dropping.tab.schema" :table="dropping.tab.table"
+      @close="dropping = undefined" @dropped="completeDrop" @uncertain="checkDropOutcome" />
     <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
       @close="renaming = undefined" @renamed="completeRename" @uncertain="checkRenameOutcome" />
-    <PostgresCreate v-if="creating" :connectionID="creating.workspace.connection.id" :database="creating.workspace.connection.database" :schema="creating.workspace.schema" :kind="creating.kind" @close="creating = undefined" @created="createdPostgresObject" />
+    <CreateObject v-if="creating" :connectionID="creating.workspace.connection.id" :engine="creating.workspace.connection.engine ?? 'mysql'" :database="creating.workspace.connection.database" :schema="creating.workspace.schema" :kind="creating.kind" @close="creating = undefined" @created="createdObject" />
     <InsertRow v-if="addingRow?.result?.table" :table="addingRow.result.table" @close="addingRow = undefined" @queue="queueInsert" />
     <DraftReview v-if="reviewing?.result" :drafts="reviewing.drafts" :inserts="reviewing.inserts" :deletes="reviewing.deletes" :result="reviewing.result" @close="reviewing = undefined" />
   </div>

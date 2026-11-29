@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import type { application } from '../../wailsjs/go/models'
+import { queriesMentioningTable } from '../features/saved-query-references'
 import { checked, db, message } from '../services/database'
 
 const props = defineProps<{ connectionID: string; engine: string; schema: string; table: string }>()
@@ -16,13 +17,8 @@ const candidates = ref<application.SavedQuery[]>([])
 const updated = ref<string[]>([])
 const editing = ref<application.SavedQuery>()
 const sql = ref('')
-const oldName = props.table.toLowerCase()
-const quotedOldName = props.engine === 'postgresql' ? oldName.replaceAll('"', '""') : oldName.replaceAll('`', '``')
 function findCandidates(queries: application.SavedQuery[]) {
-  candidates.value = queries.filter(query => {
-    const text = query.sql.toLowerCase()
-    return text.includes(oldName) || text.includes(quotedOldName)
-  })
+  candidates.value = queriesMentioningTable(queries, props.engine, props.table)
 }
 async function reloadQueries() {
   error.value = ''

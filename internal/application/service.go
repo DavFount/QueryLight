@@ -104,6 +104,8 @@ func safeError(err error) *Failure {
 			return failure("schema", "The selected database does not exist or is unavailable.")
 		case 1064:
 			return failure("sql", "SQL syntax error (1064). Check the statement and server dialect.")
+		case 1217, 3730:
+			return failure("dependency", "A foreign key references this table. Resolve that dependency before deleting it.")
 		case 1146:
 			return failure("table", "The referenced table does not exist.")
 		case 1062:
