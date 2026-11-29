@@ -9,6 +9,7 @@ export interface Draft {
   value: Cell
 }
 export type Drafts = Record<string, Draft>
+const postgresTypes = new Set(['text', 'varchar', 'int2', 'int4', 'int8', 'bool', 'numeric', 'date', 'uuid'])
 const textTypes = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'])
 export const draftKey = (row: number, col: number) => `${row}:${col}`
 export function rowIdentity(result: application.QueryResult, row: number): string | undefined {
@@ -24,9 +25,10 @@ export function draftReason(result: application.QueryResult, row: number, col: n
   const cell = result.rows[row]?.[col]
   if (!metadata || metadata.generated) return 'Generated or unknown columns are read-only.'
   if (result.table.primaryKey.includes(metadata.name)) return 'Primary-key editing is not supported yet.'
-  if (!textTypes.has(metadata.dataType.toLowerCase())) return 'Local drafts currently support text columns only.'
+  const postgres = result.table.engine === 'PostgreSQL'
+  if (!(postgres ? postgresTypes : textTypes).has(metadata.dataType.toLowerCase())) return 'This column type is read-only.'
   if (metadata.readOnly) return 'This connection cannot update the column.'
-  if (!cell || cell.unavailable || !['text', 'null'].includes(cell.kind)) return 'This value cannot be drafted losslessly.'
+  if (!cell || cell.unavailable || !(postgres ? ['text', 'null', 'integer', 'decimal', 'temporal'] : ['text', 'null']).includes(cell.kind)) return 'This value cannot be drafted losslessly.'
   if (!rowIdentity(result, row)) return 'A complete integer, text, or binary primary key is required.'
   return ''
 }
@@ -38,8 +40,10 @@ export function stageDraft(result: application.QueryResult, drafts: Drafts, row:
   const bytes = new TextEncoder().encode(isNull ? '' : text)
   if (!isNull && new TextDecoder().decode(bytes) !== text) throw new Error('The value contains invalid Unicode.')
   if (bytes.length > 256 * 1024) throw new Error('Draft values are limited to 256 KiB per cell.')
-  const value: Cell = { kind: isNull ? 'null' : 'text', value: isNull ? '' : text, unavailable: false, byteLength: bytes.length }
   const original = result.rows[row][col]
+  const type = metadata.dataType
+  const kind = ['int2', 'int4', 'int8'].includes(type) ? 'integer' : type === 'numeric' ? 'decimal' : type === 'date' ? 'temporal' : 'text'
+  const value: Cell = { kind: isNull ? 'null' : kind, value: isNull ? '' : text, unavailable: false, byteLength: bytes.length }
   const next = { ...drafts }
   const key = draftKey(row, col)
   if (value.kind === original.kind && value.value === original.value) delete next[key]

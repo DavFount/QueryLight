@@ -1,5 +1,7 @@
 # Decisions
 
+PostgreSQL daily workflows (2026-11-28): accept structured schema and table definitions, then show the Go-generated SQL before applying it. Apply queued inserts, typed changes, and original-value-checked deletes in a single batch. Use PostgreSQL session status for explicit editor transaction controls. Paginate keyed previews with bounded offsets and a complete key tie-breaker. Store default SQL mode and preview size in versioned local preferences.
+
 PostgreSQL transactional updates (2026-11-27): enable text and NULL drafts on eligible ordinary primary-keyed tables. Check PostgreSQL column permissions and original values, bind typed keys, and verify the final stored bytes before committing. Retain drafts on conflicts and uncertain commits. Defer row insertion and deletion.
 
 PostgreSQL preview navigation (2026-11-27): filter and sort in the server before applying the preview limits. Use bound text values for literal contains and exact text matches, explicit NULL checks, and one native-type sort with primary-key tie-breaking where available. Keep table previews read-only.

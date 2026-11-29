@@ -8,6 +8,7 @@ async function bridge(page: Page) {
     const operations = new Map<string, any>()
     const editors = new Map<string, string>()
     const postgresConnections = new Set<string>()
+    const tableNames = ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples']
     const savedLabels = new Map<number, string>()
     const profiles = new Map<string, any>()
     let exported: any
@@ -67,6 +68,15 @@ async function bridge(page: Page) {
       SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
         ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
       ]),
+      PreviewTableRename: async (request: any) => ({
+        sql: `ALTER TABLE ${request.table} RENAME TO ${request.newName}`, error: null,
+      }),
+      StartTableRename: async (request: any) => {
+        tableNames[tableNames.indexOf(request.table)] = request.newName
+        return start(rows(0))
+      },
+      UpdateSavedQuerySQL: async (_id: string, id: string, _original: string, sql: string) =>
+        storeSavedQueries(loadSavedQueries().map((query: any) => query.id === id ? { ...query, sql } : query)),
       RenameSavedQuery: async (_id: string, queryID: string, name: string) => storeSavedQueries(
         loadSavedQueries().map((query: any) => query.id === queryID ? { ...query, name } : query),
       ),
@@ -137,6 +147,7 @@ async function bridge(page: Page) {
               },
             }
           : { connection: connection(cfg), error: null },
+      GetPreferences: async () => ({ preferences: { version: 1, sqlMode: 'rows', pageSize: 500 }, error: null }),
       Disconnect: async () => ({ error: null }),
       ListSchemas: async (id: string) => ({
         schemas: postgresConnections.has(id) ? ['public', 'Odd Schema'] : ['information_schema', 'querylight_test'],
@@ -145,7 +156,7 @@ async function bridge(page: Page) {
       }),
       ListTables: async () => ({
         schemas: [],
-        tables: ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples'].map(
+        tables: tableNames.map(
           (name) => ({ name, type: 'BASE TABLE' }),
         ),
         error: null,
@@ -163,6 +174,13 @@ async function bridge(page: Page) {
         editors.delete(id)
         return { error: null }
       },
+      PreviewPostgresCreate: async (request: any) => ({
+        sql: `CREATE SCHEMA "${request.schema}"`, error: null,
+      }),
+      StartPostgresCreate: async (request: any) => {
+        ;(window as any).__creation = request
+        return start(rows(0))
+      },
       StartPostgresPreview: async (request: any) => {
         const editable = request.table === 'editable_samples'
         const result = rows(editable ? 2 : 650)
@@ -175,15 +193,18 @@ async function bridge(page: Page) {
           return filter.op === 'equals' ? value === filter.value : value.toLowerCase().includes(filter.value.toLowerCase())
         }))
         if (request.sortDirection === 'desc') previewRows = previewRows.reverse()
+        const offset = request.offset ?? 0
+        const size = request.pageSize || 500
         return start({
-          ...result, rows: previewRows.slice(0, 500), truncated: previewRows.length > 500,
+          ...result, rows: previewRows.slice(offset, offset + size), truncated: previewRows.length > offset + size,
+          nextOffset: previewRows.length > offset + size ? offset + size : 0,
           table: { engine: 'PostgreSQL', primaryKey: editable ? ['id'] : [],
             columns: editable ? [
               { name: 'id', dataType: 'int', nullable: false, generated: false, readOnly: true },
               { name: 'label', dataType: 'varchar', nullable: false, generated: false },
-              { name: 'note', dataType: 'text', nullable: true, generated: false },
+              { name: 'note', dataType: 'text', nullable: true, generated: false, insertable: true },
             ] : [],
-            editCandidate: editable, readOnlyReason: editable ? '' : 'No updatable PostgreSQL text or varchar columns.' },
+            editCandidate: editable, insertCandidate: editable, deleteCandidate: editable, readOnlyReason: editable ? '' : 'No updatable PostgreSQL text or varchar columns.' },
         })
       },
       StartInspection: async (_id: string, _schema: string, table: string) => {
@@ -234,10 +255,16 @@ async function bridge(page: Page) {
           } })
           return { id, error: null }
         }
+        state.__lastApply = req
         for (const change of req.changes) savedLabels.set(change.row, change.text)
-        return start({ ...rows(0), affectedRows: String(req.changes.length) })
+        return start({ ...rows(0), affectedRows: String(req.changes.length + (req.inserts?.length ?? 0) + (req.deletes?.length ?? 0)) })
       },
       StartExecution: async (req: any) => {
+        if (req.transaction) {
+          const reply = start(rows(0))
+          operations.get(reply.id).transactionState = req.transaction === 'begin' ? 'open' : 'idle'
+          return reply
+        }
         if (req.recordHistory && history.enabled) {
           history.notice = false
           history.entries = [{
@@ -691,4 +718,80 @@ test('closing a tab before operation registration cannot overwrite another resul
   await expect.poll(() => page.evaluate(() => (window as any).__released ?? 0)).toBeGreaterThan(0)
   await expect(page.getByText('No rows returned.')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+
+test('reviews and applies mixed PostgreSQL row drafts', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
+  for (const mode of ['default', 'null', 'value']) {
+    await page.getByRole('button', { name: 'Add row', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Add row' }).getByLabel('Use').selectOption(mode)
+    await page.getByRole('button', { name: 'Queue row', exact: true }).click()
+  }
+  await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Queue row deletion', exact: true }).click()
+  await page.getByRole('button', { name: 'Review Changes', exact: true }).click()
+  const review = page.getByRole('dialog', { name: 'Review local drafts' })
+  await expect(review).toContainText('4 pending rows')
+  await expect(review).toContainText('NULL')
+  await expect(review).toContainText('(empty text)')
+  await expect(review).toContainText('Delete preview row 1')
+  await page.getByRole('button', { name: 'Back to table', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply Changes', exact: true }).click()
+  await expect(page.getByText('Changes applied to 4 rows.')).toBeVisible()
+  const sent = await page.evaluate(() => (window as any).__lastApply)
+  expect(sent.deletes).toEqual([0])
+  expect(sent.inserts.map((row: any) => row.values)).toEqual([
+    [], [{ column: 'note', mode: 'null', text: '' }], [{ column: 'note', mode: 'value', text: '' }],
+  ])
+})
+
+test('reviews creation, controls transactions, and changes PostgreSQL pages', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: 'New schema', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Create schema' })
+  await create.getByLabel('Schema name').fill('Team Reports')
+  await create.getByRole('button', { name: 'Review SQL', exact: true }).click()
+  await expect(create).toContainText('CREATE SCHEMA "Team Reports"')
+  expect(await page.evaluate(() => (window as any).__creation)).toBeUndefined()
+  await create.getByRole('button', { name: 'Create schema', exact: true }).click()
+  await expect(create).toHaveCount(0)
+  await page.getByRole('button', { name: 'Begin', exact: true }).click()
+  await expect(page.getByText('Transaction open', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Commit', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Commit transaction?' }).getByRole('button', { name: 'Commit transaction', exact: true }).click()
+  await expect(page.getByText('No open transaction', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 501', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Previous', exact: true }).click()
+  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+})
+
+
+test('renames a table and explicitly updates matching saved SQL', async ({ page }) => {
+  await connect(page)
+  await page.evaluate(() => sessionStorage.setItem('mock-saved-queries', JSON.stringify([
+    { id: 'match', name: 'Grid lookup', schema: 'querylight_test', mode: 'rows', sql: 'SELECT * FROM grid_rows' },
+    { id: 'other', name: 'Other query', schema: 'querylight_test', mode: 'rows', sql: 'SELECT 1' },
+  ])))
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Rename table', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('New name').fill('renamed_grid')
+  await dialog.getByRole('button', { name: 'Review SQL' }).click()
+  await expect(dialog).toContainText('ALTER TABLE grid_rows RENAME TO renamed_grid')
+  await dialog.getByRole('button', { name: 'Rename table', exact: true }).click()
+  await expect(dialog.getByRole('heading')).toHaveText('Review saved queries')
+  await expect(dialog.getByText('Other query')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Grid lookup · querylight_test' }).click()
+  await dialog.getByRole('textbox', { name: 'Grid lookup' }).fill('SELECT * FROM renamed_grid')
+  await dialog.getByRole('button', { name: 'Save SQL', exact: true }).click()
+  await expect(dialog.getByRole('status')).toHaveText('Saved changes to Grid lookup.')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('tab', { name: /renamed_grid/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: '▦ renamed_grid', exact: true })).toBeVisible()
 })

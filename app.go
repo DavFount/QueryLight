@@ -85,3 +85,27 @@ func (a *App) ReleaseOperation(id string) application.ActionReply {
 func (a *App) StartApply(req application.ApplyRequest) application.ActionReply {
 	return a.service.StartApply(req)
 }
+
+func (a *App) PreviewPostgresCreate(req application.CreatePostgresRequest) application.CreatePreview {
+	return application.PreviewPostgresCreate(req)
+}
+
+func (a *App) StartPostgresCreate(req application.CreatePostgresRequest) application.ActionReply {
+	return a.service.StartPostgresCreate(req)
+}
+
+func (a *App) GetPreferences() application.PreferencesReply {
+	return application.DesktopPreferences(nil)
+}
+
+func (a *App) SavePreferences(next application.Preferences) application.PreferencesReply {
+	return application.DesktopPreferences(&next)
+}
+
+func (a *App) PreviewTableRename(req application.RenameTableRequest) application.CreatePreview {
+	return a.service.PreviewTableRename(req)
+}
+
+func (a *App) StartTableRename(req application.RenameTableRequest) application.ActionReply {
+	return a.service.StartTableRename(req)
+}

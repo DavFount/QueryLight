@@ -192,3 +192,23 @@ Native macOS verification (2026-11-28): the user confirmed all steps below passe
 2. Open `public.editable_samples`. Queue a label change for ID 1. In a separate SQL tab, query that ID to verify the original label remains on the server before apply.
 3. Review and apply. Verify the draft clears and the refreshed table shows the saved value. Try changing the nullable note from NULL to empty text, then back to NULL.
 4. Queue another label for ID 1. In a separate SQL tab in **Statement** mode, run `UPDATE public.editable_samples SET label = 'Changed from SQL' WHERE id = 1;`. Apply the draft without refreshing. Verify the conflict appears and the pending draft remains available in **Review Changes**.
+
+## PostgreSQL creation, row drafts, transactions, and pagination
+
+Use the disposable Compose fixtures. The fixture application's role may create tables in `editing_fixture` and cannot create schemas in the database.
+
+1. Connect to local PostgreSQL as the fixture `querylight` role. Use **New schema** with a fresh test name, review the SQL, and confirm creation reports a permission error. To verify successful schema creation, connect separately as the disposable Compose `postgres` account and repeat the same steps in `querylight_test`. Confirm the explorer selects the new schema.
+2. As the fixture `querylight` role, select `editing_fixture`, choose **New table**, and create `native_workflow_smoke` (use a fresh name for each run). Add a bigint primary key `id` with Identity, a nullable text column `note` with a literal default, and nullable `integer`, `boolean`, and `numeric` columns named `quantity`, `active`, and `amount`. Review the SQL before creating and open the new table from the explorer.
+3. Queue three rows using **Add row**. Leave `id` on Server default for all three. For `note`, use Server default, NULL, and Value with an empty field respectively. Review the three drafts and apply them together. Confirm the refreshed table shows generated keys and all three distinct values.
+4. Edit and queue typed values in the first row, including `42` for `quantity`, `t` for `active`, and `12345678901234567890.125` for `amount`. Select a cell in the second row, queue deletion, and review the updates and deletion together. Apply and verify the exact amount, updated values, and removal of only the second row. To test a conflict, queue deletion of a remaining row, modify its note through a SQL tab, and then apply the deletion. Confirm the draft remains pending and the row stays on the server.
+5. In a SQL tab, select **Begin**, run `UPDATE editing_fixture.native_workflow_smoke SET note = 'transaction test' WHERE id = 1;`, then **Rollback**. Substitute the table name and generated key if yours differ. Refresh the table to verify the old value. Repeat with **Commit**, confirm the dialog, and verify the new value. Begin again and run `SELECT 1/0;`. Confirm the editor shows a failed transaction and enables Rollback. Roll back to reset the session.
+6. Open `public.grid_rows` and use **Next** and **Previous**. Confirm the key changes at the page boundary and the first page returns in the same order. Sort a column and confirm the page resets. Pages are ordered by the sort column and primary-key tie-breakers. Concurrent database changes can shift page boundaries.
+7. Open **SQL settings**, change the default run mode to Statement and the PostgreSQL page size to 100. Restart, reconnect, open a new SQL tab, and reopen `public.grid_rows`. Confirm the new SQL tab defaults to Statement and each keyed page shows 100 rows. Restore your preferred settings.
+
+## Cross-engine table rename and saved SQL review
+
+1. Connect to a disposable PostgreSQL, MariaDB, or MySQL fixture. Create a test table with a unique name and at least one row. Save a named query that selects from it, and save an unrelated query on the same connection.
+2. Open the test table and choose **Rename table**. Enter a fresh name, choose **Review SQL**, and confirm it identifies the original table and new name. Choose **Rename table** to apply.
+3. In **Review saved queries**, open the matching saved query and update its table reference. Choose **Save SQL**. Confirm the unrelated query is absent from the review.
+4. Choose **Done**. Confirm the explorer and table tab show the new name and the row is intact. Open the edited query from **Saved queries** and run it manually.
+5. Repeat on the other two engines.

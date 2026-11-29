@@ -49,8 +49,8 @@ type columnUpdate struct {
 }
 
 func (s *Service) StartApply(req ApplyRequest) ActionReply {
-	if len(req.Changes) == 0 || len(req.Changes) > maxDraftChanges {
-		return ActionReply{Error: failure("validation", "Apply requires between 1 and 256 changed cells.")}
+	if len(req.Changes)+len(req.Inserts)+len(req.Deletes) == 0 || len(req.Deletes) > maxDraftChanges || len(req.Changes) > maxDraftChanges || len(req.Inserts) > 32 {
+		return ActionReply{Error: failure("validation", "Apply supports up to 256 changed cells and 32 new rows.")}
 	}
 	total := 0
 	for _, change := range req.Changes {
@@ -62,7 +62,21 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 			return ActionReply{Error: failure("limit", "Draft batches are limited to 1 MiB.")}
 		}
 	}
-	encoded, err := json.Marshal(req.Changes)
+	for _, row := range req.Inserts {
+		if len(row.Values) > MaxColumns {
+			return ActionReply{Error: failure("limit", "An insert may contain up to 256 fields.")}
+		}
+		for _, value := range row.Values {
+			if len(value.Text) > values.MaxCellBytes || !utf8.ValidString(value.Text) || !validPreviewColumn(value.Column) {
+				return ActionReply{Error: failure("validation", "Insert fields must use valid UTF-8 and fit within the cell limit.")}
+			}
+			total += len(value.Text)
+			if total > maxDraftBytes {
+				return ActionReply{Error: failure("limit", "Draft batches are limited to 1 MiB.")}
+			}
+		}
+	}
+	encoded, err := json.Marshal(req)
 	if err != nil || len(encoded) > maxDraftBytes {
 		return ActionReply{Error: failure("limit", "Draft batches are limited to 1 MiB.")}
 	}
@@ -82,6 +96,10 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
+	if (len(req.Inserts) > 0 || len(req.Deletes) > 0) && c.info.Engine != enginePostgres {
+		s.mu.Unlock()
+		return ActionReply{Error: failure("validation", "Adding or deleting rows from a preview requires PostgreSQL.")}
+	}
 	target, snapshot := *preview.inspection, preview.view.Result
 	o, ctx, fail := s.register(c, "")
 	if fail != nil {
@@ -93,11 +111,13 @@ func (s *Service) StartApply(req ApplyRequest) ActionReply {
 
 	go func() {
 		start := time.Now()
-		apply := applyDrafts
+		var result *QueryResult
+		var err error
 		if c.info.Engine == enginePostgres {
-			apply = applyPostgresDrafts
+			result, err = applyPostgresDrafts(ctx, c.db, target, snapshot, req)
+		} else {
+			result, err = applyDrafts(ctx, c.db, target, snapshot, req.Changes)
 		}
-		result, err := apply(ctx, c.db, target, snapshot, req.Changes)
 		var unknown *applyFailure
 		if err != nil && (!errors.As(err, &unknown) || !unknown.failure.OutcomeUnknown) {
 			s.mu.Lock()
@@ -248,8 +268,7 @@ func prepareDraftUpdates(
 		column, ok := columns[name]
 		original := cells[change.Column]
 		position := [2]int{change.Row, change.Column}
-		if !ok || keys[name] || column.Generated || column.ReadOnly || !writableText(column.DataType) ||
-			original.Unavailable || (original.Kind != "text" && original.Kind != "null") ||
+		if !ok || keys[name] || column.Generated || column.ReadOnly || !draftValueSupported(snapshot.Table, column, original) ||
 			(change.Null && !column.Nullable) || seen[position] {
 			return nil, invalid
 		}
@@ -276,7 +295,7 @@ func prepareDraftUpdates(
 		}
 		identifier, expression := bindText(name)
 		var oldValue, newValue any
-		if original.Kind == "text" {
+		if original.Kind != "null" {
 			oldValue = original.Value
 		}
 		if !change.Null {
@@ -316,4 +335,14 @@ func primaryKeyBinding(name string, cell Cell) (string, any, valueCheck, bool) {
 		return col + "=?", raw, valueCheck{"CAST(" + col + " AS BINARY)", raw}, err == nil
 	}
 	return "", nil, valueCheck{}, false
+}
+
+func draftValueSupported(table *TableMetadata, column TableColumn, original Cell) bool {
+	if original.Unavailable {
+		return false
+	}
+	if table.Engine != "PostgreSQL" {
+		return writableText(column.DataType) && (original.Kind == "text" || original.Kind == "null")
+	}
+	return postgresInputType(column.postgresOID) != ""
 }

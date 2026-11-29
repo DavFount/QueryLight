@@ -56,6 +56,7 @@ type Cell struct {
 	ByteLength  int    `json:"byteLength"`
 }
 type QueryResult struct {
+	NextOffset   int            `json:"nextOffset,omitempty"`
 	Table        *TableMetadata `json:"table,omitempty"`
 	Columns      []Column       `json:"columns"`
 	Rows         [][]Cell       `json:"rows"`
@@ -68,16 +69,19 @@ type QueryResult struct {
 // Candidate is structural eligibility only, never authorization to write.
 // Apply must revalidate metadata, privileges, and original row values.
 type TableMetadata struct {
-	postgresOID    uint32
-	Engine         string        `json:"engine"`
-	PrimaryKey     []string      `json:"primaryKey"`
-	Columns        []TableColumn `json:"columns"`
-	EditCandidate  bool          `json:"editCandidate"`
-	ReadOnlyReason string        `json:"readOnlyReason"`
+	postgresOID     uint32
+	DeleteCandidate bool          `json:"deleteCandidate,omitempty"`
+	InsertCandidate bool          `json:"insertCandidate,omitempty"`
+	Engine          string        `json:"engine"`
+	PrimaryKey      []string      `json:"primaryKey"`
+	Columns         []TableColumn `json:"columns"`
+	EditCandidate   bool          `json:"editCandidate"`
+	ReadOnlyReason  string        `json:"readOnlyReason"`
 }
 type TableColumn struct {
 	postgresOID     uint32
 	postgresTypeMod int32
+	Insertable      bool   `json:"insertable,omitempty"`
 	ReadOnly        bool   `json:"readOnly,omitempty"`
 	Name            string `json:"name"`
 	DataType        string `json:"dataType"`
@@ -88,16 +92,18 @@ type TableColumn struct {
 	Extra           string `json:"-"`
 }
 type ExecutionRequest struct {
+	Transaction   string `json:"transaction,omitempty"`
 	RecordHistory bool   `json:"recordHistory,omitempty"`
 	EditorID      string `json:"editorID"`
 	SQL           string `json:"sql"`
 	Mode          string `json:"mode"`
 }
 type OperationView struct {
-	ID     string       `json:"id"`
-	Status string       `json:"status"`
-	Result *QueryResult `json:"result"`
-	Error  *Failure     `json:"error"`
+	TransactionState string       `json:"transactionState,omitempty"`
+	ID               string       `json:"id"`
+	Status           string       `json:"status"`
+	Result           *QueryResult `json:"result"`
+	Error            *Failure     `json:"error"`
 }
 
 // Positions address cells in a server-owned inspection, never database rows.
@@ -108,7 +114,19 @@ type DraftChange struct {
 	Null   bool   `json:"null"`
 }
 
+type InsertValue struct {
+	Column string `json:"column"`
+	Mode   string `json:"mode"`
+	Text   string `json:"text"`
+}
+
+type InsertDraft struct {
+	Values []InsertValue `json:"values"`
+}
+
 type ApplyRequest struct {
+	Deletes      []int         `json:"deletes"`
+	Inserts      []InsertDraft `json:"inserts"`
 	InspectionID string        `json:"inspectionID"`
 	Changes      []DraftChange `json:"changes"`
 }

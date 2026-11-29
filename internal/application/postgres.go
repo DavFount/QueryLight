@@ -142,7 +142,7 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 	for _, column := range metadata.Columns {
 		columns[column.Name] = true
 	}
-	if metadata.EditCandidate {
+	if metadata.EditCandidate || metadata.InsertCandidate || metadata.DeleteCandidate {
 		relation = "ONLY " + relation
 	}
 	statement, params, err := postgresPreviewSQL(relation, columns, metadata.PrimaryKey, preview)
@@ -159,6 +159,24 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 	}
 	result.Table = metadata
 	result.Notice = "Table preview · first 500 rows."
+	if len(metadata.PrimaryKey) != 0 {
+		size := preview.PageSize
+		if size != 0 && len(result.Rows) > size {
+			result.Rows = result.Rows[:size]
+			result.Truncated = true
+		}
+		if result.Truncated && len(result.Rows) > 0 && preview.Offset+len(result.Rows) <= maxPreviewOffset {
+			result.NextOffset = preview.Offset + len(result.Rows)
+		}
+		if len(result.Rows) > 0 {
+			result.Notice = fmt.Sprintf("Table preview · rows %d–%d.", preview.Offset+1, preview.Offset+len(result.Rows))
+		} else {
+			result.Notice = "Table preview · no rows on this page."
+		}
+		if result.Truncated && result.NextOffset == 0 {
+			result.Notice += " Preview limit reached. Use filters to narrow the result."
+		}
+	}
 	if len(metadata.PrimaryKey) == 0 {
 		result.Notice += " No primary key: order may change."
 	}
@@ -166,15 +184,28 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 }
 
 func executePostgres(ctx context.Context, conn *sql.Conn, text, mode string, params ...[]byte) (result *QueryResult, err error) {
+	result, _, err = executePostgresWithState(ctx, conn, text, mode, params...)
+	return result, err
+}
+
+func executePostgresWithState(ctx context.Context, conn *sql.Conn, text, mode string, params ...[]byte) (result *QueryResult, state string, err error) {
 	err = conn.Raw(func(raw any) error {
 		driverConn, ok := raw.(*stdlib.Conn)
 		if !ok {
 			return errors.New("unexpected PostgreSQL connection driver")
 		}
 		result, err = readPostgresResult(ctx, driverConn.Conn(), text, mode, params)
+		switch driverConn.Conn().PgConn().TxStatus() {
+		case 'I':
+			state = "idle"
+		case 'T':
+			state = "open"
+		case 'E':
+			state = "failed"
+		}
 		return err
 	})
-	return result, err
+	return result, state, err
 }
 
 func readPostgresResult(ctx context.Context, conn *pgx.Conn, text, mode string, params [][]byte) (*QueryResult, error) {

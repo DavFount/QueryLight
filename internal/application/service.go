@@ -42,11 +42,12 @@ type connection struct {
 	cancel     context.CancelFunc
 }
 type editor struct {
-	connectionID string
-	schema       string
-	conn         *sql.Conn
-	busy         bool
-	lost         bool
+	transactionState string
+	connectionID     string
+	schema           string
+	conn             *sql.Conn
+	busy             bool
+	lost             bool
 }
 type operation struct {
 	view         OperationView
@@ -431,7 +432,9 @@ func (s *Service) register(c *connection, editorID string) (*operation, context.
 	return o, ctx, nil
 }
 func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
-	if strings.TrimSpace(req.SQL) == "" || len(req.SQL) > MaxSQLBytes {
+	if req.Transaction != "" {
+		req.Mode, req.RecordHistory = "statement", false
+	} else if strings.TrimSpace(req.SQL) == "" || len(req.SQL) > MaxSQLBytes {
 		return ActionReply{Error: failure("validation", "Enter SQL up to 128 KiB.")}
 	}
 	if req.Mode != "rows" && req.Mode != "statement" {
@@ -452,6 +455,26 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
+	if req.Transaction != "" {
+		allowed := c.info.Engine == enginePostgres
+		switch req.Transaction {
+		case "begin":
+			allowed = allowed && (e.transactionState == "" || e.transactionState == "idle")
+			req.SQL = "BEGIN"
+		case "commit":
+			allowed = allowed && e.transactionState == "open"
+			req.SQL = "COMMIT"
+		case "rollback":
+			allowed = allowed && (e.transactionState == "open" || e.transactionState == "failed")
+			req.SQL = "ROLLBACK"
+		default:
+			allowed = false
+		}
+		if !allowed {
+			s.mu.Unlock()
+			return ActionReply{Error: failure("transaction", "This transaction action is unavailable in the current editor state.")}
+		}
+	}
 	o, ctx, fail := s.register(c, req.EditorID)
 	if fail != nil {
 		s.mu.Unlock()
@@ -468,7 +491,14 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		var result *QueryResult
 		var err error
 		if c.info.Engine == enginePostgres {
-			result, err = executePostgres(ctx, e.conn, req.SQL, req.Mode)
+			var state string
+			result, state, err = executePostgresWithState(ctx, e.conn, req.SQL, req.Mode)
+			s.mu.Lock()
+			e.transactionState = state
+			s.mu.Unlock()
+			if result != nil && req.Transaction != "" {
+				result.Notice = map[string]string{"begin": "Transaction started.", "commit": "Transaction committed.", "rollback": "Transaction rolled back."}[req.Transaction]
+			}
 		} else if req.Mode == "statement" {
 			var r sql.Result
 			r, err = e.conn.ExecContext(ctx, req.SQL)
@@ -577,6 +607,9 @@ func (s *Service) finish(o *operation, e *editor, result *QueryResult, err error
 	if e != nil {
 		e.busy = false
 		e.lost = lost
+		if !lost {
+			o.view.TransactionState = e.transactionState
+		}
 	}
 	if s.operations[o.view.ID] != o {
 		return

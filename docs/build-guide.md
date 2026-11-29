@@ -189,7 +189,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Implement permitted schema/table listing and refresh.
 - [x] Implement bounded table inspection with safe identifier quoting/value binding.
 - [x] Order first-page previews by primary key where present; label missing-primary-key ordering.
-- [ ] Implement deterministic pagination where keys allow it.
+- [x] Implement deterministic pagination for keyed PostgreSQL previews, including filtered and sorted queries. A live fixture verifies adjacent pages. Native acceptance is pending.
 - [x] Show loading, empty, failed, disconnected, and truncated states.
 
 ### M1C — editor and results
@@ -222,7 +222,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify save with password, export, delete, import, and reconnect after restarting `wails dev` on macOS (user-confirmed, 2026-11-27).
 - [x] Confirm the separate packaged macOS test copy opens from Finder (user-confirmed, 2026-11-27).
 - [ ] Verify saved connection and import/export flows in both packaged desktop apps, including Windows Credential Manager runtime.
-- [ ] Add versioned preferences and migration tests.
+- [x] Add versioned preferences for default SQL mode and keyed PostgreSQL page size. Tests verify defaults, restart persistence at the storage boundary, and preservation of files with unsupported versions.
 - [x] Add connection-scoped query history with a first-use disclosure, opt-out, retention limits, and clear. Go, browser, and both database fixture suites pass.
 - [x] Verify history records a submitted query and excludes a later query after opting out in the packaged macOS app (MySQL fixture, user screenshot, 2026-11-27).
 - [ ] Verify the History dialog and the relocated SQL recovery setting in the packaged desktop app.
@@ -248,8 +248,16 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify PostgreSQL filters and sorting in the native macOS app, including exact empty text versus a nonmatching word (user-confirmed, 2026-11-27).
 - [x] Add transactional PostgreSQL text/NULL updates for eligible keyed tables. Live fixture tests cover column privileges, filtered previews, conflicts, deferred constraints, schema drift, and uncertain commit. All 20 browser tests and the macOS build pass.
 - [x] Verify [native PostgreSQL updates](testing-m1.md#postgresql-transactional-updates) in the packaged macOS app, including review, apply, NULL versus empty text, and draft retention after a conflict (user-confirmed, 2026-11-28).
-- [ ] Add PostgreSQL row insertion through queued drafts, with explicit server-default, NULL, and empty-string handling.
-- [ ] Add PostgreSQL schema and table creation in the explorer, with review and permission feedback.
+- [x] Add PostgreSQL row insertion through queued drafts, with explicit server-default, NULL, and empty-string handling. Live fixture tests verify generated IDs and stored values.
+- [x] Add PostgreSQL schema and table creation in the explorer, with generated DDL review. Live fixtures verify table creation and schema permission feedback.
+- [x] Add supported PostgreSQL typed edits, row deletion with original-value checks, and transaction controls on dedicated SQL tabs. Live fixture tests verify conflicts, commit, rollback, and failed-transaction state.
+- [x] Verify schema and table creation, SQL review, Add row, row deletion, editor commit and rollback, SQL error handling, and pagination in the packaged macOS app (user-confirmed, 2026-11-28).
+- [ ] Verify that SQL mode and PostgreSQL preview page size persist through a native app restart. [Native workflow checks](testing-m1.md#postgresql-creation-row-drafts-transactions-and-pagination)
+- [x] Verify table rename for PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11 using live fixtures and quoted identifiers. Browser tests cover DDL review, saved query editing, and explorer refresh.
+- [x] Verify table rename and the matching saved-query review prompt in the packaged macOS app (user-confirmed, 2026-11-29). [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
+- [ ] Add table creation, editing, and deletion across PostgreSQL, MariaDB, and MySQL, with engine-specific SQL review and explicit deletion confirmation.
+- [ ] Support all server-valid column types in each engine’s creation and editing forms.
+- [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 
 ### M3 and distribution
 
@@ -270,6 +278,8 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Decide versioning, metadata, installer, signing, and release update policy.
 - [ ] Validate artifacts on a separate Windows environment with WebView2.
 - [ ] Complete license/name/release review before publishing.
-- [ ] Reassess tray/SSH/export/administration only through separately agreed scope.
+- [ ] Implement the [full database manager milestones](milestones.md#full-database-client-and-manager) for object management, SQL workflows, data transfer, backup and restore, and operational tools.
+- [ ] Add SSH tunneling and verify it with the [isolated Compose gateway fixture](milestones.md#later-ssh-fixture).
+- [ ] Reassess tray behavior only through separately agreed scope.
 
 No tray behavior is implemented or required by this roadmap. The approved app mark can be adapted if an intentional background feature later needs a tray icon.

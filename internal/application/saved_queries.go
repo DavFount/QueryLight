@@ -201,3 +201,21 @@ func sameSavedName(records []savedQueryRecord, scope, excludeID, name string) bo
 		return record.Connection == scope && record.Query.ID != excludeID && strings.EqualFold(record.Query.Name, name)
 	})
 }
+
+func (s *Service) UpdateSavedQuerySQL(connectionID, id, original, next string) SavedQueriesReply {
+	if !validSavedSQL(next, "rows") || len(original) > MaxSQLBytes {
+		return SavedQueriesReply{Error: failure("validation", "Enter valid SQL text up to 128 KiB before saving.")}
+	}
+	return s.withSavedQueries(connectionID, func(records *[]savedQueryRecord, scope string) *Failure {
+		index := savedQueryIndex(*records, scope, id)
+		if index < 0 {
+			return failure("saved_query_missing", "This saved query is no longer available for this connection.")
+		}
+		query := &(*records)[index].Query
+		if query.SQL != original {
+			return failure("saved_query_changed", "This saved query changed. Reload the list before editing it.")
+		}
+		query.SQL = next
+		return nil
+	})
+}

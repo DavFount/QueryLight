@@ -3,15 +3,27 @@ import { computed, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { application } from '../../wailsjs/go/models'
 import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
-import { draftKey, draftReason, stageDraft, type Drafts } from '../features/table-drafts'
+import { draftKey, draftReason, rowIdentity, stageDraft, type Drafts } from '../features/table-drafts'
 
-const props = defineProps<{ result: application.QueryResult; drafts?: Drafts; draftDisabled?: boolean; sortable?: boolean; sortColumn?: string; sortDirection?: string; sortDisabled?: boolean }>()
-const emit = defineEmits<{ draft: [row: number, col: number, text: string, isNull: boolean]; sort: [column: string] }>()
+const props = defineProps<{ result: application.QueryResult; drafts?: Drafts; draftDisabled?: boolean; sortable?: boolean; sortColumn?: string; sortDirection?: string; sortDisabled?: boolean; deletes?: number[] }>()
+const emit = defineEmits<{ draft: [row: number, col: number, text: string, isNull: boolean]; sort: [column: string]; deleteRow: [row: number] }>()
 const editing = ref(false)
 const draftText = ref('')
 const draftNull = ref(false)
 const draftError = ref('')
 const reason = computed(() => selected.value ? draftReason(props.result, selected.value.row, selected.value.col) : '')
+const selectedDeleted = computed(() => selected.value && props.deletes?.includes(selected.value.row))
+const canDelete = computed(() => {
+  if (!selected.value || !props.result.table?.deleteCandidate || !rowIdentity(props.result, selected.value.row)) return false
+  return props.result.rows[selected.value.row].every(cell => !cell.unavailable && cell.kind !== 'unsupported')
+})
+const inputHint = computed(() => {
+  const type = props.result.table?.columns.find(c => c.name === column.value?.name)?.dataType
+  if (type === 'bool') return 'Enter t for true or f for false.'
+  if (type === 'date') return 'Use YYYY-MM-DD.'
+  if (type === 'numeric') return 'Use the exact scale shown for values in this column.'
+  return ''
+})
 const nullable = computed(() => props.result.table?.columns.find((c) => c.name === column.value?.name)?.nullable ?? false)
 function visibleCell(row: number, col: number) {
   return props.drafts?.[draftKey(row, col)]?.value ?? props.result.rows[row][col]
@@ -205,13 +217,14 @@ watch(
                 muted: visibleCell(row.index, col.index).kind === 'null',
                 unavailable: result.rows[row.index][col.index].unavailable,
                 changed: Boolean(drafts?.[draftKey(row.index, col.index)]),
+                deleting: deletes?.includes(row.index),
               }"
               :style="{ width: `${col.size}px`, left: `${col.start}px` }"
               @click="select(row.index, col.index)"
               @focus="select(row.index, col.index)"
               @keydown="navigate($event, row.index, col.index)"
             >
-              <span v-if="drafts?.[draftKey(row.index, col.index)]" aria-label="Changed cell">● </span>{{ display(visibleCell(row.index, col.index)) }}
+              <span v-if="deletes?.includes(row.index) && col.index === 0" aria-label="Pending row deletion">× </span><span v-if="drafts?.[draftKey(row.index, col.index)]" aria-label="Changed cell">● </span>{{ display(visibleCell(row.index, col.index)) }}
             </div>
           </div>
         </div>
@@ -227,12 +240,15 @@ watch(
               · base64</span
             ></span
           ><button :disabled="cell.unavailable" @click="copy">Copy value</button
-          ><button v-if="result.table?.editCandidate" :disabled="Boolean(reason) || draftDisabled" :title="reason || 'Change a local draft; no database write'" @click="edit">Edit local draft</button
-          ><button aria-label="Close value inspector" @click="selected = undefined">×</button>
+          ><button v-if="result.table?.editCandidate" :disabled="Boolean(reason) || draftDisabled || selectedDeleted" :title="reason || 'Change a local draft; no database write'" @click="edit">Edit local draft</button
+          ><button v-if="canDelete && selected" :disabled="draftDisabled || editing" @click="emit('deleteRow', selected.row)">
+            {{ selectedDeleted ? 'Undo queued deletion' : 'Queue row deletion' }}
+          </button><button aria-label="Close value inspector" @click="selected = undefined">×</button>
         </div>
         <form v-if="editing" class="draft-editor" @submit.prevent="stage">
           <p>Queue this change, then review and apply it with the other drafts.</p>
           <label><input v-model="draftNull" type="checkbox" :disabled="!nullable" /> NULL</label>
+          <p v-if="inputHint">{{ inputHint }}</p>
           <label>Draft value<textarea v-model="draftText" aria-label="Draft value" :disabled="draftNull" maxlength="262144" rows="3" /></label>
           <button type="submit">Queue draft</button>
           <button type="button" @click="editing = false">Cancel edit</button>
@@ -343,6 +359,7 @@ watch(
   padding: 24px;
   color: var(--muted);
 }
+.grid-cell.deleting { text-decoration: line-through; }
 .value-inspector {
   border-top: 1px solid var(--line);
   background: var(--panel);

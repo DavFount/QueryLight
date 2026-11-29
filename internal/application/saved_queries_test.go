@@ -50,6 +50,18 @@ func TestSavedQueryLifecycleAndScope(t *testing.T) {
 	if renamed.Error != nil || len(renamed.Queries) != 1 || renamed.Queries[0] != query {
 		t.Fatal("rename changed the query or did not persist")
 	}
+	const nextSQL = "SELECT version FROM migration_log;"
+	if denied := s.UpdateSavedQuerySQL("other", query.ID, query.SQL, nextSQL); denied.Error == nil {
+		t.Fatal("SQL update crossed database scopes")
+	}
+	updated := reopened.UpdateSavedQuerySQL("reconnected", query.ID, query.SQL, nextSQL)
+	query.SQL = nextSQL
+	if updated.Error != nil || len(updated.Queries) != 1 || updated.Queries[0] != query {
+		t.Fatal("SQL update did not preserve query context")
+	}
+	if stale := reopened.UpdateSavedQuerySQL("reconnected", query.ID, sql, "SELECT 1"); stale.Error == nil || stale.Error.Code != "saved_query_changed" {
+		t.Fatal("stale SQL overwritten")
+	}
 	if removed := reopened.DeleteSavedQuery("reconnected", query.ID); removed.Error != nil || len(removed.Queries) != 0 {
 		t.Fatal("delete did not remove the query")
 	}

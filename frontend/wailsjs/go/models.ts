@@ -70,7 +70,55 @@ export namespace application {
 	        this.null = source["null"];
 	    }
 	}
+	export class InsertValue {
+	    column: string;
+	    mode: string;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new InsertValue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.column = source["column"];
+	        this.mode = source["mode"];
+	        this.text = source["text"];
+	    }
+	}
+	export class InsertDraft {
+	    values: InsertValue[];
+	
+	    static createFrom(source: any = {}) {
+	        return new InsertDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.values = this.convertValues(source["values"], InsertValue);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ApplyRequest {
+	    deletes: number[];
+	    inserts: InsertDraft[];
 	    inspectionID: string;
 	    changes: DraftChange[];
 	
@@ -80,6 +128,8 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deletes = source["deletes"];
+	        this.inserts = this.convertValues(source["inserts"], InsertDraft);
 	        this.inspectionID = source["inspectionID"];
 	        this.changes = this.convertValues(source["changes"], DraftChange);
 	    }
@@ -244,8 +294,99 @@ export namespace application {
 		    return a;
 		}
 	}
+	export class CreateColumn {
+	    name: string;
+	    type: string;
+	    nullable: boolean;
+	    primaryKey: boolean;
+	    defaultMode: string;
+	    defaultValue: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreateColumn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.nullable = source["nullable"];
+	        this.primaryKey = source["primaryKey"];
+	        this.defaultMode = source["defaultMode"];
+	        this.defaultValue = source["defaultValue"];
+	    }
+	}
+	export class CreatePostgresRequest {
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    columns: CreateColumn[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CreatePostgresRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.columns = this.convertValues(source["columns"], CreateColumn);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CreatePreview {
+	    sql: string;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreatePreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sql = source["sql"];
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class ExecutionRequest {
+	    transaction?: string;
 	    recordHistory?: boolean;
 	    editorID: string;
 	    sql: string;
@@ -257,6 +398,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.transaction = source["transaction"];
 	        this.recordHistory = source["recordHistory"];
 	        this.editorID = source["editorID"];
 	        this.sql = source["sql"];
@@ -320,6 +462,8 @@ export namespace application {
 		    return a;
 		}
 	}
+	
+	
 	export class TableInfo {
 	    name: string;
 	    type: string;
@@ -369,6 +513,7 @@ export namespace application {
 		}
 	}
 	export class TableColumn {
+	    insertable?: boolean;
 	    readOnly?: boolean;
 	    name: string;
 	    dataType: string;
@@ -381,6 +526,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.insertable = source["insertable"];
 	        this.readOnly = source["readOnly"];
 	        this.name = source["name"];
 	        this.dataType = source["dataType"];
@@ -389,6 +535,8 @@ export namespace application {
 	    }
 	}
 	export class TableMetadata {
+	    deleteCandidate?: boolean;
+	    insertCandidate?: boolean;
 	    engine: string;
 	    primaryKey: string[];
 	    columns: TableColumn[];
@@ -401,6 +549,8 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deleteCandidate = source["deleteCandidate"];
+	        this.insertCandidate = source["insertCandidate"];
 	        this.engine = source["engine"];
 	        this.primaryKey = source["primaryKey"];
 	        this.columns = this.convertValues(source["columns"], TableColumn);
@@ -427,6 +577,7 @@ export namespace application {
 		}
 	}
 	export class QueryResult {
+	    nextOffset?: number;
 	    table?: TableMetadata;
 	    columns: Column[];
 	    rows: Cell[][];
@@ -441,6 +592,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nextOffset = source["nextOffset"];
 	        this.table = this.convertValues(source["table"], TableMetadata);
 	        this.columns = this.convertValues(source["columns"], Column);
 	        this.rows = this.convertValues(source["rows"], Cell);
@@ -469,6 +621,7 @@ export namespace application {
 		}
 	}
 	export class OperationView {
+	    transactionState?: string;
 	    id: string;
 	    status: string;
 	    result?: QueryResult;
@@ -480,6 +633,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.transactionState = source["transactionState"];
 	        this.id = source["id"];
 	        this.status = source["status"];
 	        this.result = this.convertValues(source["result"], QueryResult);
@@ -521,6 +675,8 @@ export namespace application {
 	    }
 	}
 	export class PostgresPreviewRequest {
+	    offset?: number;
+	    pageSize?: number;
 	    connectionID: string;
 	    schema: string;
 	    table: string;
@@ -534,12 +690,62 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.offset = source["offset"];
+	        this.pageSize = source["pageSize"];
 	        this.connectionID = source["connectionID"];
 	        this.schema = source["schema"];
 	        this.table = source["table"];
 	        this.filters = this.convertValues(source["filters"], PostgresPreviewFilter);
 	        this.sortColumn = source["sortColumn"];
 	        this.sortDirection = source["sortDirection"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Preferences {
+	    version: number;
+	    sqlMode: string;
+	    pageSize: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Preferences(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.sqlMode = source["sqlMode"];
+	        this.pageSize = source["pageSize"];
+	    }
+	}
+	export class PreferencesReply {
+	    preferences: Preferences;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreferencesReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.preferences = this.convertValues(source["preferences"], Preferences);
+	        this.error = this.convertValues(source["error"], Failure);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -718,6 +924,24 @@ export namespace application {
 		    }
 		    return a;
 		}
+	}
+	export class RenameTableRequest {
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    newName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RenameTableRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.newName = source["newName"];
+	    }
 	}
 	
 	export class SaveProfileRequest {

@@ -19,15 +19,16 @@ func postgresTableMetadata(ctx context.Context, tx *sql.Tx, schema, table string
 	meta := &TableMetadata{Engine: "PostgreSQL", PrimaryKey: []string{}, Columns: []TableColumn{}}
 	var standard bool
 	const relation = `SELECT c.oid,
-		c.relkind='r' AND NOT c.relispartition AND NOT c.relhasrules
+		pg_catalog.has_table_privilege(c.oid, 'INSERT'), pg_catalog.has_table_privilege(c.oid, 'DELETE'), c.relkind='r' AND NOT c.relispartition AND NOT c.relhasrules
 		AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits WHERE inhparent=c.oid)
 		FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
 		WHERE n.nspname=$1 AND c.relname=$2`
-	if err := tx.QueryRowContext(ctx, relation, schema, table).Scan(&meta.postgresOID, &standard); err != nil {
+	if err := tx.QueryRowContext(ctx, relation, schema, table).Scan(&meta.postgresOID, &meta.InsertCandidate, &meta.DeleteCandidate, &standard); err != nil {
 		return nil, err
 	}
 	const columns = `SELECT a.attname, t.typname, a.atttypid, a.atttypmod, a.attcollation::text,
 		NOT a.attnotnull, a.attgenerated<>'', NOT pg_catalog.has_column_privilege(a.attrelid,a.attnum,'UPDATE'),
+        a.attidentity <> 'a' AND a.attgenerated = '' AND pg_catalog.has_column_privilege(a.attrelid,a.attnum,'INSERT'),
 		COALESCE((SELECT k.position FROM pg_catalog.pg_index i
 			CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
 			WHERE i.indrelid=a.attrelid AND i.indisprimary AND i.indisvalid
@@ -45,14 +46,15 @@ func postgresTableMetadata(ctx context.Context, tx *sql.Tx, schema, table string
 		var column TableColumn
 		var keyPosition int
 		if err := rows.Scan(&column.Name, &column.DataType, &column.postgresOID, &column.postgresTypeMod,
-			&column.Collation, &column.Nullable, &column.Generated, &column.ReadOnly, &keyPosition); err != nil {
+			&column.Collation, &column.Nullable, &column.Generated, &column.ReadOnly, &column.Insertable, &keyPosition); err != nil {
 			return nil, err
 		}
 		if len(meta.Columns) >= MaxColumns {
 			return nil, errResultLimit
 		}
 		// Fixed-width, domain and extension text types may coerce values.
-		column.ReadOnly = column.ReadOnly || (column.postgresOID != pgtype.TextOID && column.postgresOID != pgtype.VarcharOID)
+		column.ReadOnly = column.ReadOnly || postgresInputType(column.postgresOID) == ""
+		column.Insertable = column.Insertable && postgresInputType(column.postgresOID) != ""
 		meta.Columns = append(meta.Columns, column)
 		if keyPosition != 0 {
 			keys[keyPosition] = column
@@ -72,6 +74,8 @@ func postgresTableMetadata(ctx context.Context, tx *sql.Tx, schema, table string
 		meta.PrimaryKey = append(meta.PrimaryKey, key.Name)
 		supportedKey = supportedKey && postgresKeyType(key.postgresOID) != ""
 	}
+	meta.InsertCandidate = meta.InsertCandidate && standard
+	meta.DeleteCandidate = meta.DeleteCandidate && standard && supportedKey
 	switch {
 	case !standard:
 		meta.ReadOnlyReason = "PostgreSQL editing requires an ordinary table without inheritance or rewrite rules."
@@ -80,7 +84,7 @@ func postgresTableMetadata(ctx context.Context, tx *sql.Tx, schema, table string
 	case !supportedKey:
 		meta.ReadOnlyReason = "This PostgreSQL primary-key type is read-only."
 	case !writable:
-		meta.ReadOnlyReason = "No updatable PostgreSQL text or varchar columns."
+		meta.ReadOnlyReason = "No supported updatable PostgreSQL columns."
 	default:
 		meta.EditCandidate = true
 	}
@@ -106,7 +110,7 @@ func postgresKeyType(oid uint32) string {
 	}
 }
 
-func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snapshot *QueryResult, changes []DraftChange) (*QueryResult, error) {
+func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snapshot *QueryResult, request ApplyRequest) (*QueryResult, error) {
 	if snapshot.Table == nil {
 		return nil, &applyFailure{failure("validation", "Refresh the table before applying drafts.")}
 	}
@@ -114,14 +118,18 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 	for _, column := range snapshot.Table.Columns {
 		keyTypes[column.Name] = column.postgresOID
 	}
-	batch, err := prepareDraftUpdates(snapshot, changes, func(name string, cell Cell, index int) (string, any, valueCheck, bool) {
-		return postgresPrimaryKey(name, keyTypes[name], cell, index)
-	}, func(name string) (string, string) {
-		column := pgx.Identifier{name}.Sanitize()
-		return column, postgresTextBytes(column)
-	})
-	if err != nil {
-		return nil, err
+	var batch []rowUpdate
+	var err error
+	if len(request.Changes) > 0 {
+		batch, err = prepareDraftUpdates(snapshot, request.Changes, func(name string, cell Cell, index int) (string, any, valueCheck, bool) {
+			return postgresPrimaryKey(name, keyTypes[name], cell, index)
+		}, func(name string) (string, string) {
+			column := pgx.Identifier{name}.Sanitize()
+			return column, postgresColumnBytes(column, keyTypes[name])
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -137,10 +145,24 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 	if err != nil {
 		return nil, err
 	}
-	if !current.EditCandidate || !reflect.DeepEqual(current, snapshot.Table) {
+	if !reflect.DeepEqual(current, snapshot.Table) {
 		return nil, &applyFailure{failure("schema_changed", "The table definition or permissions changed. Review your drafts and refresh the table before applying again.")}
 	}
+	deleted := make(map[int]bool, len(request.Deletes))
+	for _, position := range request.Deletes {
+		if deleted[position] {
+			return nil, &applyFailure{failure("validation", "A row can only be deleted once per batch.")}
+		}
+		deleted[position] = true
+	}
+	quotedTypes := make(map[string]string, len(current.Columns))
+	for _, column := range current.Columns {
+		quotedTypes[pgx.Identifier{column.Name}.Sanitize()] = postgresInputType(column.postgresOID)
+	}
 	for _, row := range batch {
+		if deleted[row.position] {
+			return nil, &applyFailure{failure("validation", "A row cannot be updated and deleted in the same batch.")}
+		}
 		if err := matchPostgresDraftRow(ctx, tx, relation, row, false); err != nil {
 			return nil, err
 		}
@@ -150,7 +172,7 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 		assignments := make([]string, 0, len(row.edits))
 		for _, edit := range row.edits {
 			args = append(args, edit.next.value)
-			assignments = append(assignments, edit.column+"=$"+strconv.Itoa(len(args))+"::pg_catalog.text")
+			assignments = append(assignments, edit.column+"=($"+strconv.Itoa(len(args))+"::pg_catalog.text)::pg_catalog."+quotedTypes[edit.column])
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+relation+" SET "+strings.Join(assignments, ", ")+" WHERE "+row.where+" AND "+strings.Join(keys, " AND "), args...)
 		if err != nil {
@@ -162,6 +184,16 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 		}
 		if affected != 1 {
 			return nil, draftRowMismatch(row.position, true)
+		}
+	}
+	for _, position := range request.Deletes {
+		if err := deletePostgresRow(ctx, tx, relation, snapshot, position); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range request.Inserts {
+		if err := insertPostgresRow(ctx, tx, target, current, row); err != nil {
+			return nil, err
 		}
 	}
 	// Check deferred constraints and fire queued constraint triggers before
@@ -184,7 +216,7 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 		}
 		return nil, unknownDraftCommit()
 	}
-	return &QueryResult{AffectedRows: strconv.Itoa(len(batch))}, nil
+	return &QueryResult{AffectedRows: strconv.Itoa(len(batch) + len(request.Inserts) + len(request.Deletes))}, nil
 }
 
 func postgresPrimaryKey(name string, oid uint32, cell Cell, index int) (string, any, valueCheck, bool) {
@@ -248,4 +280,11 @@ func postgresDraftChecks(args []any, checks []valueCheck) ([]string, []any) {
 		expressions = append(expressions, check.expression+" IS NOT DISTINCT FROM $"+strconv.Itoa(len(args))+"::pg_catalog.bytea")
 	}
 	return expressions, args
+}
+
+func postgresColumnBytes(column string, oid uint32) string {
+	if oid == pgtype.BoolOID {
+		return postgresTextBytes("pg_catalog.boolout(" + column + ")")
+	}
+	return postgresTextBytes(column)
 }

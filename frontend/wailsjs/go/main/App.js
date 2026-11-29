@@ -50,6 +50,10 @@ export function GetOperation(arg1) {
   return window['go']['main']['App']['GetOperation'](arg1);
 }
 
+export function GetPreferences() {
+  return window['go']['main']['App']['GetPreferences']();
+}
+
 export function ImportProfile() {
   return window['go']['main']['App']['ImportProfile']();
 }
@@ -82,12 +86,24 @@ export function OpenEditor(arg1, arg2) {
   return window['go']['main']['App']['OpenEditor'](arg1, arg2);
 }
 
+export function PreviewPostgresCreate(arg1) {
+  return window['go']['main']['App']['PreviewPostgresCreate'](arg1);
+}
+
+export function PreviewTableRename(arg1) {
+  return window['go']['main']['App']['PreviewTableRename'](arg1);
+}
+
 export function ReleaseOperation(arg1) {
   return window['go']['main']['App']['ReleaseOperation'](arg1);
 }
 
 export function RenameSavedQuery(arg1, arg2, arg3) {
   return window['go']['main']['App']['RenameSavedQuery'](arg1, arg2, arg3);
+}
+
+export function SavePreferences(arg1) {
+  return window['go']['main']['App']['SavePreferences'](arg1);
 }
 
 export function SaveProfile(arg1) {
@@ -118,10 +134,22 @@ export function StartInspection(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartInspection'](arg1, arg2, arg3);
 }
 
+export function StartPostgresCreate(arg1) {
+  return window['go']['main']['App']['StartPostgresCreate'](arg1);
+}
+
 export function StartPostgresPreview(arg1) {
   return window['go']['main']['App']['StartPostgresPreview'](arg1);
 }
 
+export function StartTableRename(arg1) {
+  return window['go']['main']['App']['StartTableRename'](arg1);
+}
+
 export function TestConnection(arg1) {
   return window['go']['main']['App']['TestConnection'](arg1);
+}
+
+export function UpdateSavedQuerySQL(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UpdateSavedQuerySQL'](arg1, arg2, arg3, arg4);
 }

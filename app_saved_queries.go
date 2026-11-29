@@ -17,3 +17,7 @@ func (a *App) RenameSavedQuery(connectionID, id, name string) application.SavedQ
 func (a *App) DeleteSavedQuery(connectionID, id string) application.SavedQueriesReply {
 	return a.service.DeleteSavedQuery(connectionID, id)
 }
+
+func (a *App) UpdateSavedQuerySQL(connectionID, id, original, next string) application.SavedQueriesReply {
+	return a.service.UpdateSavedQuerySQL(connectionID, id, original, next)
+}

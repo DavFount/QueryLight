@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const maxPreviewOffset = 100_000
 const maxPreviewFilters = 8
 const maxPreviewFilterBytes = 4096
 
@@ -22,6 +23,8 @@ type PostgresPreviewFilter struct {
 }
 
 type PostgresPreviewRequest struct {
+	Offset        int                     `json:"offset,omitempty"`
+	PageSize      int                     `json:"pageSize,omitempty"`
 	ConnectionID  string                  `json:"connectionID"`
 	Schema        string                  `json:"schema"`
 	Table         string                  `json:"table"`
@@ -31,10 +34,13 @@ type PostgresPreviewRequest struct {
 }
 
 func (r PostgresPreviewRequest) hasOptions() bool {
-	return len(r.Filters) != 0 || r.SortColumn != "" || r.SortDirection != ""
+	return r.Offset != 0 || r.PageSize != 0 || len(r.Filters) != 0 || r.SortColumn != "" || r.SortDirection != ""
 }
 
 func (r PostgresPreviewRequest) validate() *Failure {
+	if r.Offset < 0 || r.Offset > maxPreviewOffset || !validPageSize(r.PageSize) {
+		return failure("validation", "Choose a valid preview page within the first 100,000 rows.")
+	}
 	if len(r.Filters) > maxPreviewFilters {
 		return failure("limit", "A table preview supports up to eight filters.")
 	}
@@ -118,5 +124,16 @@ func postgresPreviewSQL(relation string, columns map[string]bool, keys []string,
 	if len(order) > 0 {
 		statement += " ORDER BY " + strings.Join(order, ", ")
 	}
-	return statement + " LIMIT 501", args, nil
+	if len(keys) == 0 && req.Offset != 0 {
+		return "", nil, &applyFailure{failure("validation", "Pagination requires a primary key.")}
+	}
+	size := MaxRows
+	if req.PageSize != 0 && len(keys) > 0 {
+		size = req.PageSize
+	}
+	statement += fmt.Sprintf(" LIMIT %d", size+1)
+	if req.Offset != 0 {
+		statement += fmt.Sprintf(" OFFSET %d", req.Offset)
+	}
+	return statement, args, nil
 }

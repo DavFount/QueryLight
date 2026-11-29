@@ -26,6 +26,8 @@ export function ExportProfile(arg1:string):Promise<application.ProfileReply>;
 
 export function GetOperation(arg1:string):Promise<application.OperationView>;
 
+export function GetPreferences():Promise<application.PreferencesReply>;
+
 export function ImportProfile():Promise<application.ProfileReply>;
 
 export function ListHistory(arg1:string):Promise<application.HistoryReply>;
@@ -42,9 +44,15 @@ export function ListTables(arg1:string,arg2:string):Promise<application.Metadata
 
 export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionReply>;
 
+export function PreviewPostgresCreate(arg1:application.CreatePostgresRequest):Promise<application.CreatePreview>;
+
+export function PreviewTableRename(arg1:application.RenameTableRequest):Promise<application.CreatePreview>;
+
 export function ReleaseOperation(arg1:string):Promise<application.ActionReply>;
 
 export function RenameSavedQuery(arg1:string,arg2:string,arg3:string):Promise<application.SavedQueriesReply>;
+
+export function SavePreferences(arg1:application.Preferences):Promise<application.PreferencesReply>;
 
 export function SaveProfile(arg1:application.SaveProfileRequest):Promise<application.ProfileReply>;
 
@@ -60,6 +68,12 @@ export function StartExecution(arg1:application.ExecutionRequest):Promise<applic
 
 export function StartInspection(arg1:string,arg2:string,arg3:string):Promise<application.ActionReply>;
 
+export function StartPostgresCreate(arg1:application.CreatePostgresRequest):Promise<application.ActionReply>;
+
 export function StartPostgresPreview(arg1:application.PostgresPreviewRequest):Promise<application.ActionReply>;
 
+export function StartTableRename(arg1:application.RenameTableRequest):Promise<application.ActionReply>;
+
 export function TestConnection(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;
+
+export function UpdateSavedQuerySQL(arg1:string,arg2:string,arg3:string,arg4:string):Promise<application.SavedQueriesReply>;

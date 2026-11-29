@@ -2,6 +2,9 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import RenameTable from './components/RenameTable.vue'
+import PostgresCreate from './components/PostgresCreate.vue'
+import InsertRow from './components/InsertRow.vue'
 import DraftReview from './components/DraftReview.vue'
 import QueryHistory from './components/QueryHistory.vue'
 import PostgresPreviewFilters from './components/PostgresPreviewFilters.vue'
@@ -21,20 +24,25 @@ import {
   type Table,
 } from './services/database'
 
-type PreviewOptions = Pick<application.PostgresPreviewRequest, 'filters' | 'sortColumn' | 'sortDirection'>
-const defaultPreview: PreviewOptions = { filters: [], sortColumn: '', sortDirection: '' }
+type PreviewOptions = Pick<application.PostgresPreviewRequest, 'filters' | 'sortColumn' | 'sortDirection' | 'offset' | 'pageSize'>
+const defaultPreview: PreviewOptions = { filters: [], sortColumn: '', sortDirection: '', offset: 0, pageSize: 0 }
 
 interface Tab {
   preview?: PreviewOptions
+  previousOffsets?: number[]
   inspectionReady?: boolean
   filtersOpen?: boolean
   drafts: Drafts
+  deletes?: number[]
+  inserts?: application.InsertDraft[]
   id: string
   kind: 'sql' | 'table'
   title: string
   schema: string
   table?: string
+  tableType?: string
   editorID?: string
+  transactionState?: string
   sql: string
   edited?: boolean
   closing?: boolean
@@ -78,6 +86,28 @@ const activeTab = computed(() =>
   workspace.value?.tabs.find((t) => t.id === workspace.value?.activeTab),
 )
 const recovery = useSQLRecovery()
+const preferences = ref({ version: 1, sqlMode: 'rows', pageSize: 500 })
+const preferencesBusy = ref(false)
+const preferencesError = ref('')
+async function syncPreferences(next?: application.Preferences) {
+  if (preferencesBusy.value) return
+  preferencesBusy.value = true
+  preferencesError.value = ''
+  try {
+    const reply = checked(await (next ? db.SavePreferences(next) : db.GetPreferences()))
+    preferences.value = reply.preferences
+  } catch (reason) {
+    preferencesError.value = message(reason)
+  } finally {
+    preferencesBusy.value = false
+  }
+}
+function changePreference(key: 'sqlMode' | 'pageSize', event: Event) {
+  const input = event.target as HTMLSelectElement
+  const value = key === 'pageSize' ? Number(input.value) : input.value
+  input.value = String(preferences.value[key])
+  void syncPreferences({ ...preferences.value, [key]: value })
+}
 const { epoch: recoveryEpoch, busy: recoveryBusy, error: recoveryError } = recovery
 const recoveryTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const recoverableDrafts = computed(() => recovery.drafts.value.filter(
@@ -104,15 +134,77 @@ function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: stri
     w.error = ''
   } catch (error) { w.error = message(error) }
 }
+const addingRow = ref<Tab>()
+const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
+const renaming = ref<{ workspace: Workspace; tab: Tab }>()
+async function completeRename(name: string) {
+  const target = renaming.value
+  renaming.value = undefined
+  if (!target || !workspaces.includes(target.workspace)) return
+  const { workspace: owner, tab } = target
+  tab.table = name
+  tab.title = name
+  tab.result = undefined
+  tab.applyNotice = undefined
+  tab.inspectionReady = false
+  tab.preview = undefined
+  tab.previousOffsets = undefined
+  await Promise.all([loadTables(owner), run(owner, tab)])
+}
+function checkRenameOutcome() {
+  const target = renaming.value
+  if (!target) return
+  target.tab.inspectionReady = false
+  void loadTables(target.workspace)
+}
+function createdPostgresObject(schema: string) {
+  const target = creating.value?.workspace
+  creating.value = undefined
+  if (target && workspaces.includes(target)) {
+    target.schema = schema
+    void loadSchemas(target)
+  }
+}
+function pendingDraftRows(tab: Tab) {
+  return pendingRows(tab.drafts) + (tab.inserts?.length ?? 0) + (tab.deletes?.length ?? 0)
+}
+function clearDrafts(tab: Tab) {
+  tab.drafts = {}
+  tab.inserts = []
+  tab.deletes = []
+}
+function queueDelete(tab: Tab, row: number) {
+  if (!tab.inspectionReady || tab.busy || tab.error?.outcomeUnknown) return
+  const previous = tab.deletes ?? []
+  if (previous.includes(row)) {
+    tab.deletes = previous.filter(position => position !== row)
+  } else if (Object.values(tab.drafts).some(draft => draft.row === row) || previous.length >= 256) {
+    tab.error = { code: 'validation', message: 'Clear edits for this row before deleting it. Each batch supports up to 256 deletions.', sessionLost: false, outcomeUnknown: false }
+  } else {
+    tab.deletes = [...previous, row]
+  }
+}
+function queueInsert(row: application.InsertDraft) {
+  const tab = addingRow.value
+  if (!tab) return
+  const next = [...(tab.inserts ?? []), row]
+  if (next.length > 32 || new TextEncoder().encode(JSON.stringify([tab.drafts, next])).length > 1024 * 1024) {
+    tab.error = { code: 'limit', message: 'Draft batches are limited to 32 new rows and 1 MiB.', sessionLost: false, outcomeUnknown: false }
+    addingRow.value = undefined
+    return
+  }
+  tab.inserts = next
+  addingRow.value = undefined
+}
 function discardDrafts(tab: Tab) {
   if (tab.busy) return
-  confirm.value = { title: 'Discard local drafts?', body: 'This removes the active table tab’s local drafts.', action: () => { tab.drafts = {} } }
+  confirm.value = { title: 'Discard local drafts?', body: 'This removes the active table tab’s local drafts.', action: () => { clearDrafts(tab) } }
 }
 function refreshTable(w: Workspace, tab: Tab) {
   if (tab.busy) return
   tab.applyNotice = undefined
-  if (!pendingRows(tab.drafts)) { void run(w, tab); return }
-  confirm.value = { title: 'Discard drafts and refresh?', body: 'Refreshing replaces this preview and discards its local drafts. Keep working to retain them.', action: () => { tab.drafts = {}; void run(w, tab) } }
+  if (!pendingDraftRows(tab)) { void run(w, tab); return }
+  confirm.value = { title: 'Discard drafts and refresh?', body: 'Refreshing replaces this preview and discards its local drafts. Keep working to retain them.', action: () => { clearDrafts(tab); void run(w, tab) } }
 }
 const blankConnection: Config = {
   engine: 'mysql',
@@ -491,7 +583,7 @@ function makeTab(kind: 'sql' | 'table', schema: string): Tab {
     title: '',
     schema,
     sql: 'SELECT *\nFROM value_samples\nLIMIT 100;',
-    mode: 'rows',
+    mode: preferences.value.sqlMode === 'statement' ? 'statement' : 'rows',
     busy: false,
     lost: false,
     operation: '',
@@ -550,21 +642,34 @@ async function openTable(table: Table) {
   const tab = makeTab('table', w.schema)
   tab.title = table.name
   tab.table = table.name
+  tab.tableType = table.type
   w.tabs.push(tab)
   w.activeTab = tab.id
   await run(w, tab)
 }
 function changePreviewFilters(w: Workspace, tab: Tab, filters: application.PostgresPreviewFilter[]) {
-  void run(w, tab, { ...(tab.preview ?? defaultPreview), filters })
+  void run(w, tab, { ...(tab.preview ?? defaultPreview), filters, offset: 0 }, '', [])
 }
 function changePreviewSort(w: Workspace, tab: Tab, column: string) {
   const preview = tab.preview ?? defaultPreview
   const direction = preview.sortColumn !== column ? 'asc' : preview.sortDirection === 'asc' ? 'desc' : ''
-  void run(w, tab, { ...preview, sortColumn: direction ? column : '', sortDirection: direction })
+  void run(w, tab, { ...preview, sortColumn: direction ? column : '', sortDirection: direction, offset: 0 }, '', [])
 }
-async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPreview) {
-  if (pendingRows(tab.drafts)) return
-  if (tab.busy || tab.lost || tab.closing || disconnecting.value || (tab.kind === 'sql' && !tab.sql.trim())) return
+function runTransaction(w: Workspace, tab: Tab, transaction: string) {
+  const action = () => void run(w, tab, undefined, transaction)
+  if (transaction !== 'commit') { action(); return }
+  confirm.value = { title: 'Commit transaction?', body: 'This commits all changes in this SQL editor’s transaction.', acceptLabel: 'Commit transaction', action }
+}
+function pagePreview(w: Workspace, tab: Tab, next: boolean) {
+  const previous = [...(tab.previousOffsets ?? [])]
+  const offset = next ? tab.result?.nextOffset : previous.pop()
+  if (offset === undefined || (next && offset === 0)) return
+  if (next) previous.push(tab.preview?.offset ?? 0)
+  void run(w, tab, { ...(tab.preview ?? defaultPreview), offset }, '', previous)
+}
+async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPreview, transaction = '', previousOffsets = tab.previousOffsets ?? []) {
+  if (pendingDraftRows(tab)) return
+  if (tab.busy || tab.lost || tab.closing || disconnecting.value || (tab.kind === 'sql' && !transaction && !tab.sql.trim())) return
   const generation = ++tab.generation
   const postgresPreview = tab.kind === 'table' && w.connection.engine === 'postgresql'
   tab.busy = true
@@ -576,15 +681,17 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
       await db.ReleaseOperation(tab.operation)
       tab.operation = ''
     }
-    const recordHistory = tab.kind === 'sql' && Boolean(w.history?.enabled)
+    const pageSize = preview.pageSize || preferences.value.pageSize
+    const recordHistory = tab.kind === 'sql' && !transaction && Boolean(w.history?.enabled)
     const reply = checked(
       await (tab.kind === 'table'
         ? postgresPreview
           ? db.StartPostgresPreview(new application.PostgresPreviewRequest({
             connectionID: w.connection.id, schema: tab.schema, table: tab.table!, ...preview,
+            pageSize,
           }))
           : db.StartInspection(w.connection.id, tab.schema, tab.table!)
-        : db.StartExecution({ editorID: tab.editorID!, sql: tab.sql, mode: tab.mode, recordHistory })),
+        : db.StartExecution({ editorID: tab.editorID!, sql: tab.sql, mode: tab.mode, recordHistory, transaction })),
     )
     if (!alive || generation !== tab.generation || !w.tabs.includes(tab)) {
       await db.ReleaseOperation(reply.id)
@@ -600,8 +707,12 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
         if (operation.status === 'succeeded' && operation.result) {
           tab.result = operation.result
           if (tab.kind === 'table') tab.inspectionReady = true
-          if (postgresPreview) tab.preview = preview
+          if (postgresPreview) {
+            tab.preview = { ...preview, pageSize }
+            tab.previousOffsets = previousOffsets
+          }
         }
+        if (tab.kind === 'sql') tab.transactionState = operation.transactionState
         tab.error = operation.error ?? undefined
         tab.lost = Boolean(operation.error?.sessionLost)
         break
@@ -623,7 +734,7 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
 }
 function canApply(tab: Tab) {
   return tab.kind === 'table' && tab.inspectionReady && !tab.busy && !tab.error?.outcomeUnknown &&
-    Boolean(tab.operation && pendingRows(tab.drafts))
+    Boolean(tab.operation && pendingDraftRows(tab))
 }
 async function applyDrafts(w: Workspace, tab: Tab) {
   if (!canApply(tab) || disconnecting.value) return
@@ -636,6 +747,8 @@ async function applyDrafts(w: Workspace, tab: Tab) {
   try {
     const reply = checked(await db.StartApply(new application.ApplyRequest({
       inspectionID: tab.operation,
+      inserts: tab.inserts ?? [],
+      deletes: tab.deletes ?? [],
       changes: Object.values(tab.drafts).map(({ row, col, value }) => ({
         row, column: col, text: value.value, null: value.kind === 'null',
       })),
@@ -644,7 +757,7 @@ async function applyDrafts(w: Workspace, tab: Tab) {
     while (alive && w.tabs.includes(tab)) {
       const operation = await db.GetOperation(applyID)
       if (operation.status === 'succeeded' && operation.result) {
-        tab.drafts = {}
+        clearDrafts(tab)
         tab.applyNotice = `Changes applied to ${operation.result.affectedRows} ${operation.result.affectedRows === '1' ? 'row' : 'rows'}.`
         applied = true
         break
@@ -683,7 +796,7 @@ function requestClose(w: Workspace, tab: Tab) {
   const action = () => {
     void closeTab(w, tab)
   }
-  const hasTableDrafts = pendingRows(tab.drafts) > 0
+  const hasTableDrafts = pendingDraftRows(tab) > 0
   const discardsEdits = hasTableDrafts || (tab.kind === 'sql' && tab.edited)
   if (tab.busy || tab.kind === 'sql' || hasTableDrafts) {
     const discardNote = hasTableDrafts ? 'This discards this table tab’s local drafts.'
@@ -691,7 +804,7 @@ function requestClose(w: Workspace, tab: Tab) {
     const runningNote = tab.busy ? 'This cancels running work and closes the session. A write may already have executed.' : ''
     confirm.value = {
       title: `Close ${tab.title}?`,
-      body: [discardNote, runningNote].filter(Boolean).join(' ') || 'This closes the SQL editor.',
+      body: [discardNote, runningNote, tab.transactionState === 'open' || tab.transactionState === 'failed' ? 'Closing the session rolls back its open transaction.' : ''].filter(Boolean).join(' ') || 'This closes the SQL editor.',
       acceptLabel: discardsEdits ? 'Discard and close' : 'Close tab',
       destructive: Boolean(discardsEdits || tab.busy),
       action,
@@ -725,9 +838,10 @@ function requestDisconnect(w: Workspace) {
   if (w.tabs.some((tab) => tab.applying)) return
   confirm.value = {
     title: `Disconnect ${w.connection.name}?`,
-    body: recoveryEpoch.value
+    body: (recoveryEpoch.value
       ? 'This closes all tabs and cancels running work. Edited SQL is kept for recovery. Table drafts are discarded.'
-      : 'This closes all tabs, discards their SQL text and local table drafts, and cancels running work.',
+      : 'This closes all tabs, discards their SQL text and local table drafts, and cancels running work.') +
+      (w.tabs.some(tab => tab.transactionState === 'open' || tab.transactionState === 'failed') ? ' Closing the sessions rolls back open transactions.' : ''),
     action: () => {
       void disconnect(w)
     },
@@ -765,7 +879,7 @@ function keydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', keydown)
   void loadProfiles()
-  if (bridgeAvailable) void recovery.load()
+  if (bridgeAvailable) { void recovery.load(); void syncPreferences() }
 })
 watch(manager, (show) => {
   if (show && bridgeAvailable) void recovery.load()
@@ -959,6 +1073,10 @@ onBeforeUnmount(() => {
             ↻
           </button>
         </div>
+        <div v-if="workspace.connection.engine === 'postgresql'" class="create-actions">
+          <button :disabled="workspace.metadataBusy || disconnecting" @click="creating = { workspace, kind: 'schema' }">New schema</button>
+          <button :disabled="workspace.metadataBusy || disconnecting || !workspace.schema" @click="creating = { workspace, kind: 'table' }">New table</button>
+        </div>
         <label class="schema-select"
           >{{ workspace.connection.engine === 'postgresql' ? 'Schema' : 'Database' }}<select
             v-model="workspace.schema"
@@ -1021,7 +1139,7 @@ onBeforeUnmount(() => {
               @click="workspace.activeTab = tab.id"
             >
               <span>{{ tab.kind === 'sql' ? '⌘' : '▦' }}</span
-              >{{ tab.title }}<span v-if="pendingRows(tab.drafts)"> · {{ pendingRows(tab.drafts) }} pending</span><span v-if="tab.busy" class="running-dot" /></button
+              >{{ tab.title }}<span v-if="pendingDraftRows(tab)"> · {{ pendingDraftRows(tab) }} pending</span><span v-if="tab.busy" class="running-dot" /></button
             ><button
               class="tab-close"
               :aria-label="`Close ${tab.title}`"
@@ -1051,7 +1169,7 @@ onBeforeUnmount(() => {
               ></span
             ><span class="context-hint">{{
               activeTab.kind === 'sql' ? 'DEDICATED SQL SESSION'
-                : activeTab.result?.table?.editCandidate ? 'TEXT DRAFTS' : 'READ-ONLY PREVIEW'
+                : (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? (workspace.connection.engine === 'postgresql' ? 'TABLE DRAFTS' : 'TEXT DRAFTS') : 'READ-ONLY PREVIEW'
             }}</span>
           </div>
           <template v-if="activeTab.kind === 'sql'"
@@ -1087,6 +1205,12 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
+            <div v-if="workspace.connection.engine === 'postgresql'" class="transaction-toolbar">
+              <span role="status">{{ activeTab.lost ? 'Session lost' : activeTab.transactionState === 'failed' ? 'Transaction failed · Rollback required' : activeTab.transactionState === 'open' ? 'Transaction open' : 'No open transaction' }}</span>
+              <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || ['open', 'failed'].includes(activeTab.transactionState ?? '')" @click="runTransaction(workspace, activeTab, 'begin')">Begin</button>
+              <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || activeTab.transactionState !== 'open'" @click="runTransaction(workspace, activeTab, 'commit')">Commit</button>
+              <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || !['open', 'failed'].includes(activeTab.transactionState ?? '')" @click="runTransaction(workspace, activeTab, 'rollback')">Rollback</button>
+            </div>
             <p v-if="workspace.history?.enabled && workspace.history.notice" class="result-notice">
               Query history saves submitted SQL as plain text on this device, including values typed into queries.
               You can turn it off in <button class="link-button" aria-haspopup="dialog" @click="showHistory(workspace)">History settings</button>.
@@ -1113,6 +1237,17 @@ onBeforeUnmount(() => {
                 Recover unfinished SQL tabs
               </label>
               <p>Stores edited SQL as plain text on this device.</p>
+              <label>Default run mode
+                <select :value="preferences.sqlMode" :disabled="preferencesBusy" @change="changePreference('sqlMode', $event)">
+                  <option value="rows">Rows</option><option value="statement">Statement</option>
+                </select>
+              </label>
+              <label>Rows per new PostgreSQL preview page
+                <select :value="preferences.pageSize" :disabled="preferencesBusy" @change="changePreference('pageSize', $event)">
+                  <option :value="100">100</option><option :value="250">250</option><option :value="500">500</option>
+                </select>
+              </label>
+              <p v-if="preferencesError" role="alert">{{ preferencesError }}</p>
               <p v-if="recoveryError" role="alert">{{ recoveryError }}
                 <button :disabled="recoveryBusy" @click="recovery.load()">Reload</button>
                 <button v-if="!recoveryEpoch" :disabled="recoveryBusy" @click="changeRecovery(false)">Clear saved copies</button>
@@ -1132,7 +1267,12 @@ onBeforeUnmount(() => {
           </template>
           <div v-else class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
-            ><span>{{ activeTab.result?.table?.editCandidate ? 'Queue text changes, then apply them together.' : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
+            ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? (workspace.connection.engine === 'postgresql' ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
+            ><button v-if="activeTab.tableType === 'BASE TABLE'"
+              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
+              @click="renaming = { workspace, tab: activeTab }">Rename table</button
+            ><button v-if="activeTab.result?.table?.insertCandidate" :disabled="!activeTab.inspectionReady || activeTab.busy || activeTab.error?.outcomeUnknown"
+              @click="addingRow = activeTab">Add row</button
             ><button v-if="workspace.connection.engine === 'postgresql' && activeTab.result"
               :aria-expanded="Boolean(activeTab.filtersOpen)" :disabled="activeTab.busy"
               @click="activeTab.filtersOpen = !activeTab.filtersOpen">
@@ -1146,7 +1286,7 @@ onBeforeUnmount(() => {
             ><button v-else :disabled="activeTab.applying" @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
           </div>
           <PostgresPreviewFilters v-if="activeTab.kind === 'table' && activeTab.filtersOpen && activeTab.result"
-            :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy || Boolean(pendingRows(activeTab.drafts))"
+            :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy || Boolean(pendingDraftRows(activeTab))"
             @change="(filters) => changePreviewFilters(workspace!, activeTab!, filters)" />
           <div class="results-header">
             <strong>{{ activeTab.kind === 'table' ? 'Data' : 'Results' }}</strong
@@ -1175,16 +1315,21 @@ onBeforeUnmount(() => {
           >
             {{ activeTab.result.notice }}
           </p>
+          <div v-if="activeTab.kind === 'table' && (activeTab.result?.nextOffset || activeTab.previousOffsets?.length)" class="preview-pagination">
+            <button :disabled="!activeTab.previousOffsets?.length || activeTab.busy || Boolean(pendingDraftRows(activeTab))" @click="pagePreview(workspace, activeTab, false)">Previous</button>
+            <span>Page {{ (activeTab.previousOffsets?.length ?? 0) + 1 }}</span>
+            <button :disabled="!activeTab.result?.nextOffset || activeTab.busy || Boolean(pendingDraftRows(activeTab))" @click="pagePreview(workspace, activeTab, true)">Next</button>
+          </div>
           <ResultsGrid
             v-if="activeTab.result"
             :key="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'
               ? activeTab.id : `${activeTab.id}-${activeTab.generation}`"
             :result="activeTab.result"
-            :drafts="activeTab.drafts"
+            :drafts="activeTab.drafts" :deletes="activeTab.deletes" @delete-row="(row) => queueDelete(activeTab!, row)"
             :draft-disabled="activeTab.busy || !activeTab.inspectionReady || Boolean(activeTab.error?.outcomeUnknown)"
             :sortable="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'"
             :sort-column="activeTab.preview?.sortColumn" :sort-direction="activeTab.preview?.sortDirection"
-            :sort-disabled="activeTab.busy || Boolean(pendingRows(activeTab.drafts))"
+            :sort-disabled="activeTab.busy || Boolean(pendingDraftRows(activeTab))"
             @sort="(column) => changePreviewSort(workspace!, activeTab!, column)"
             @draft="(row, col, text, isNull) => queueDraft(workspace!, activeTab!, row, col, text, isNull)"
           />
@@ -1211,11 +1356,11 @@ onBeforeUnmount(() => {
               }}
             </p>
           </div>
-          <div v-if="activeTab.kind === 'table' && pendingRows(activeTab.drafts)" class="draft-bar">
-            <span role="status">{{ pendingRows(activeTab.drafts) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells</span>
+          <div v-if="activeTab.kind === 'table' && pendingDraftRows(activeTab)" class="draft-bar">
+            <span role="status">{{ pendingDraftRows(activeTab) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells</span>
             <button :disabled="activeTab.busy" @click="reviewing = activeTab">Review Changes</button>
             <button :disabled="activeTab.busy || activeTab.error?.outcomeUnknown" @click="discardDrafts(activeTab)">Discard Changes</button>
-            <small v-if="workspace.connection.engine === 'postgresql'">Apply or discard drafts before changing filters or sort order.</small>
+            <small v-if="workspace.connection.engine === 'postgresql'">Apply or discard drafts before changing the preview.</small>
             <button class="primary" :disabled="!canApply(activeTab)" @click="applyDrafts(workspace, activeTab)">Apply Changes</button>
           </div>
         </template>
@@ -1246,11 +1391,17 @@ onBeforeUnmount(() => {
       @cancel="confirm = undefined"
       @accept="acceptConfirm"
     />
-    <DraftReview v-if="reviewing?.result" :drafts="reviewing.drafts" :result="reviewing.result" @close="reviewing = undefined" />
+    <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
+      @close="renaming = undefined" @renamed="completeRename" @uncertain="checkRenameOutcome" />
+    <PostgresCreate v-if="creating" :connectionID="creating.workspace.connection.id" :database="creating.workspace.connection.database" :schema="creating.workspace.schema" :kind="creating.kind" @close="creating = undefined" @created="createdPostgresObject" />
+    <InsertRow v-if="addingRow?.result?.table" :table="addingRow.result.table" @close="addingRow = undefined" @queue="queueInsert" />
+    <DraftReview v-if="reviewing?.result" :drafts="reviewing.drafts" :inserts="reviewing.inserts" :deletes="reviewing.deletes" :result="reviewing.result" @close="reviewing = undefined" />
   </div>
 </template>
 
 <style scoped>
+.preview-pagination, .transaction-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.create-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
 .sql-recovery { margin-top: 16px; }
 .editor-settings { padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .editor-settings label { display: flex; align-items: center; gap: 8px; }
