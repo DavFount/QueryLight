@@ -18,6 +18,104 @@ export namespace application {
 	        this.outcomeUnknown = source["outcomeUnknown"];
 	    }
 	}
+	export class AccessCheckReply {
+	    granted: string[];
+	    allowed: boolean;
+	    direct: boolean;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessCheckReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.granted = source["granted"];
+	        this.allowed = source["allowed"];
+	        this.direct = source["direct"];
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AccessRequest {
+	    connectionID: string;
+	    action: string;
+	    role: string;
+	    host: string;
+	    scope: string;
+	    schema: string;
+	    object: string;
+	    privilege: string;
+	    privileges: string[];
+	    password: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.action = source["action"];
+	        this.role = source["role"];
+	        this.host = source["host"];
+	        this.scope = source["scope"];
+	        this.schema = source["schema"];
+	        this.object = source["object"];
+	        this.privilege = source["privilege"];
+	        this.privileges = source["privileges"];
+	        this.password = source["password"];
+	    }
+	}
+	export class AccountClientHostReply {
+	    host: string;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccountClientHostReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ActionReply {
 	    historyError?: Failure;
 	    id: string;
@@ -187,6 +285,52 @@ export namespace application {
 	        this.nullable = source["nullable"];
 	        this.nullableKnown = source["nullableKnown"];
 	    }
+	}
+	export class ColumnTypeChoice {
+	    value: string;
+	    label: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnTypeChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.value = source["value"];
+	        this.label = source["label"];
+	    }
+	}
+	export class ColumnTypesReply {
+	    types: ColumnTypeChoice[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnTypesReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.types = this.convertValues(source["types"], ColumnTypeChoice);
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ConnectionConfig {
 	    engine?: string;
@@ -639,6 +783,7 @@ export namespace application {
 		}
 	}
 	export class OperationView {
+	    transactionNotice?: string;
 	    transactionState?: string;
 	    id: string;
 	    status: string;
@@ -651,6 +796,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.transactionNotice = source["transactionNotice"];
 	        this.transactionState = source["transactionState"];
 	        this.id = source["id"];
 	        this.status = source["status"];
@@ -1011,6 +1157,48 @@ export namespace application {
 	}
 	
 	
+	export class TableDesignRequest {
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    action: string;
+	    column: CreateColumn;
+	    existing: string;
+	    confirmation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TableDesignRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.action = source["action"];
+	        this.column = this.convertValues(source["column"], CreateColumn);
+	        this.existing = source["existing"];
+	        this.confirmation = source["confirmation"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	
 	export class TablePreviewFilter {

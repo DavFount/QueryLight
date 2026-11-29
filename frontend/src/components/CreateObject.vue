@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { application } from '../../wailsjs/go/models'
+import ColumnTypePicker from './ColumnTypePicker.vue'
 import { checked, db, message } from '../services/database'
 const props = defineProps<{ connectionID: string; engine: string; database: string; schema: string; kind: 'schema' | 'table' }>()
 const emit = defineEmits<{ close: []; created: [string] }>()
@@ -9,11 +10,6 @@ const schema = ref(props.kind === 'table' ? props.schema : '')
 const table = ref('')
 const columns = ref<application.CreateColumn[]>([])
 const postgres = props.engine === 'postgresql'
-const types = [
-  'text', 'integer', 'bigint', 'boolean', 'numeric', 'date',
-  ...(postgres ? ['uuid', 'timestamp with time zone'] :
-    ['varchar(255)', 'datetime', 'timestamp', 'decimal(20, 6)', 'json', 'blob', 'double']),
-]
 const pending = ref<{ request: application.CreateObjectRequest; sql: string }>()
 const busy = ref(false)
 const error = ref('')
@@ -87,7 +83,7 @@ async function create() {
         <fieldset v-for="(column, index) in columns" :key="keys[index]">
           <legend>Column {{ index + 1 }}</legend>
           <label>Name <input v-model="column.name" required /></label>
-          <label>Type <select v-model="column.type"><option v-for="type in types" :key="type">{{ type }}</option></select></label>
+          <ColumnTypePicker v-model="column.type" :list-i-d="`create-type-${keys[index]}`" :connection-i-d="connectionID" :engine="engine" />
           <label><input v-model="column.primaryKey" type="checkbox" /> Primary key</label>
           <label><input v-model="column.nullable" :disabled="column.primaryKey" type="checkbox" /> Allow NULL</label>
           <label>Default <select v-model="column.defaultMode">

@@ -50,12 +50,13 @@ type editor struct {
 	lost             bool
 }
 type operation struct {
-	view         OperationView
-	cancel       context.CancelFunc
-	connectionID string
-	editorID     string
-	inspection   *inspectionTarget
-	applyLocked  bool
+	transactionNotice string
+	view              OperationView
+	cancel            context.CancelFunc
+	connectionID      string
+	editorID          string
+	inspection        *inspectionTarget
+	applyLocked       bool
 }
 type Service struct {
 	mu           sync.Mutex
@@ -97,7 +98,7 @@ func safeError(err error) *Failure {
 	if errors.As(err, &me) {
 		switch me.Number {
 		case 1045:
-			return failure("authentication", "Authentication failed. Check the username and password.")
+			return failure("authentication", "Authentication failed. Check the username, password, and account host.")
 		case 1044, 1142:
 			return failure("permission", "This account does not have permission for that action.")
 		case 1049:
@@ -458,11 +459,11 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
 	if req.Transaction != "" {
-		allowed := c.info.Engine == enginePostgres
+		allowed := true
 		switch req.Transaction {
 		case "begin":
 			allowed = allowed && (e.transactionState == "" || e.transactionState == "idle")
-			req.SQL = "BEGIN"
+			req.SQL = "START TRANSACTION"
 		case "commit":
 			allowed = allowed && e.transactionState == "open"
 			req.SQL = "COMMIT"
@@ -482,6 +483,7 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		s.mu.Unlock()
 		return ActionReply{Error: fail}
 	}
+	previousTransaction := e.transactionState
 	e.busy = true
 	s.mu.Unlock()
 	var historyError *Failure
@@ -492,15 +494,31 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		start := time.Now()
 		var result *QueryResult
 		var err error
+		mariaDB := strings.Contains(strings.ToLower(c.info.Version), "mariadb")
+		if c.info.Engine != enginePostgres && req.Transaction == "begin" {
+			state, probeErr := mysqlTransactionState(ctx, e.conn, mariaDB)
+			if probeErr != nil || state == "open" {
+				if probeErr != nil {
+					state = "unknown"
+				}
+				s.mu.Lock()
+				e.transactionState = state
+				s.mu.Unlock()
+				note := "The editor already has an open transaction."
+				if probeErr != nil {
+					note = "Transaction state could not be confirmed. Open a fresh SQL tab before starting a transaction."
+				}
+				s.finish(o, e, nil, &applyFailure{failure("transaction", note)}, ctx)
+				return
+			}
+		}
 		if c.info.Engine == enginePostgres {
 			var state string
 			result, state, err = executePostgresWithState(ctx, e.conn, req.SQL, req.Mode)
 			s.mu.Lock()
 			e.transactionState = state
 			s.mu.Unlock()
-			if result != nil && req.Transaction != "" {
-				result.Notice = map[string]string{"begin": "Transaction started.", "commit": "Transaction committed.", "rollback": "Transaction rolled back."}[req.Transaction]
-			}
+
 		} else if req.Mode == "statement" {
 			var r sql.Result
 			r, err = e.conn.ExecContext(ctx, req.SQL)
@@ -514,6 +532,22 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 		} else {
 			result, err = query(ctx, e.conn, req.SQL)
 		}
+		if c.info.Engine != enginePostgres && (req.Transaction != "" || previousTransaction == "open" || previousTransaction == "unknown" || mysqlMayStartTransaction(req.SQL)) {
+			state, probeErr := mysqlTransactionState(ctx, e.conn, mariaDB)
+			if probeErr != nil {
+				state = "unknown"
+			}
+			if req.Transaction == "" && previousTransaction == "open" && state == "idle" {
+				o.transactionNotice = "The SQL statement ended the transaction. A rollback cannot undo changes it committed."
+			}
+			s.mu.Lock()
+			e.transactionState = state
+			s.mu.Unlock()
+		}
+		if result != nil && req.Transaction != "" {
+			result.Notice = map[string]string{"begin": "Transaction started.", "commit": "Transaction committed.", "rollback": "Transaction rolled back."}[req.Transaction]
+		}
+
 		if result != nil {
 			result.ElapsedMS = time.Since(start).Milliseconds()
 		}
@@ -592,7 +626,8 @@ func (s *Service) finish(o *operation, e *editor, result *QueryResult, err error
 	lost := false
 	if e != nil && err != nil {
 		var me *mysql.MySQLError
-		lost = !errors.As(err, &me) && !postgresErrorKeepsSession(err) && !errors.Is(err, errResultLimit) && !errors.Is(err, errMultipleResults)
+		var operationFailure *applyFailure
+		lost = !errors.As(err, &operationFailure) && !errors.As(err, &me) && !postgresErrorKeepsSession(err) && !errors.Is(err, errResultLimit) && !errors.Is(err, errMultipleResults)
 		if lost {
 			fail.SessionLost = true
 			fail.OutcomeUnknown = true
@@ -613,6 +648,7 @@ func (s *Service) finish(o *operation, e *editor, result *QueryResult, err error
 	if s.operations[o.view.ID] != o {
 		return
 	}
+	o.view.TransactionNotice = o.transactionNotice
 	o.view.Result = result
 	o.view.Error = fail
 	o.view.Status = "succeeded"

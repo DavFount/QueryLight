@@ -54,6 +54,8 @@ The explorer and table-tab workflows below are implemented. Automated PostgreSQL
 
 ## Table management across supported engines
 
+The first Edit table form supports adding, renaming, and dropping columns, changing supported types and nullability, changing defaults, and adding single-column indexes and keys. The shared type picker accepts supported built-in declarations and reads accessible PostgreSQL catalog types. Complete version-specific MariaDB and MySQL type coverage, composite/foreign-key constraints, index removal, and editing columns with advanced attributes remain open.
+
 Table rename uses reviewed DDL and refreshes the explorer and open table tab. After a rename, Querylight offers saved queries on the current connection that mention the previous name for individual review and editing. [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
 
 1. **Create and edit tables** in PostgreSQL, MariaDB, and MySQL. Guided creation supports common types on all three engines. For editing, open existing column definitions and review the generated engine-specific DDL before applying changes. Cover table and column renames, column addition and removal, type changes, defaults, nullability, keys, indexes, and constraints.
@@ -65,11 +67,13 @@ Table rename uses reviewed DDL and refreshes the explorer and open table tab. Af
 
 Server-side filters, sorting, and keyed pagination are implemented on all three engines. [Native browsing test steps](testing-m1.md#cross-engine-table-browsing)
 
-- Add explicit MariaDB and MySQL editor transaction controls and report implicit commits.
+- Verify the newly implemented MariaDB and MySQL editor transaction controls and implicit-commit feedback in the desktop app.
 - Add database creation for MariaDB and MySQL, corresponding to PostgreSQL schema creation within a connected database. Add PostgreSQL database creation as a separate administrator action.
 - Track feature availability per engine as the table designer, account tools, and administration workflows land.
 
 ## Permissions and account management
+
+The first editor can create password-backed logins and review, apply, or revoke several privileges per object in one reviewed statement on all three engines. PostgreSQL checks effective access for the selected role and object. MariaDB and MySQL checks report visible direct grants. Role membership, PostgreSQL default privileges, and fuller grant inventories remain open. [Native management tests](testing-m1.md#cross-engine-management)
 
 1. **PostgreSQL permissions first.** Show owner, explicit grants, and effective access, including inherited role access. Review and apply grants and revocations for databases, schemas, tables, and sequences. Verify the new-schema handoff with schema USAGE, optional CREATE, and object privileges. Treat default privileges for future objects as a separate setting.
 2. **PostgreSQL role creation.** Create group roles and login roles, assign membership, and use the permission editor to grant access. Keep passwords out of SQL previews and history. Let the server enforce the connected account’s administrative authority.

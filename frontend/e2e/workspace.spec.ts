@@ -68,6 +68,16 @@ async function bridge(page: Page) {
       SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
         ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
       ]),
+      ListColumnTypes: async () => ({ types: [], error: null }),
+      PreviewTableDesign: async (request: any) => ({ sql: `ALTER TABLE ${request.table} ADD COLUMN ${request.column.name} ${request.column.type}`, error: null }),
+      StartTableDesign: async () => start(rows(0)),
+      AccountClientHost: async () => ({ host: '192.168.65.1', error: null }),
+      CheckAccess: async () => ({ allowed: false, granted: ['SELECT'], direct: true, error: null }),
+      PreviewAccess: async (request: any) => ({
+        sql: request.action === 'create' ? `CREATE USER ${request.role} IDENTIFIED BY '[password entered]'` :
+          `GRANT ${request.privileges.join(', ')} ON ${request.schema}.* TO ${request.role}`, error: null,
+      }),
+      StartAccess: async () => start(rows(0)),
       PreviewTableDrop: async (request: any) => ({
         sql: `DROP TABLE \`${request.schema}\`.\`${request.table}\``, error: null,
       }),
@@ -869,7 +879,7 @@ for (const fixture of ['MariaDB :13306', 'MySQL :13307']) {
     const create = page.getByRole('dialog', { name: 'Create table' })
     await create.getByLabel('Table name').fill('creation_smoke')
     await create.getByLabel('Name', { exact: true }).fill('id')
-    await create.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bigint')
+    await create.getByLabel('Type', { exact: true }).fill('bigint')
     await create.getByLabel('Primary key').check()
     await create.getByRole('combobox', { name: 'Default', exact: true }).selectOption('identity')
     await create.getByRole('button', { name: 'Review SQL' }).click()
@@ -899,3 +909,39 @@ for (const fixture of ['MariaDB :13306', 'MySQL :13307']) {
     await expect(page.getByText('Changes applied to 2 rows.')).toBeVisible()
   })
 }
+
+test('manages an editor transaction, reviews a column change and redacts account passwords', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'Begin', exact: true }).click()
+  await expect(page.getByText('Transaction open', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Rollback', exact: true }).click()
+  await expect(page.getByText('No open transaction', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit table', exact: true }).click()
+  const table = page.getByRole('dialog', { name: 'Edit table' })
+  await table.getByLabel('New column name').fill('notes')
+  await table.getByLabel('Type', { exact: true }).fill('varchar(80)')
+  await table.getByRole('button', { name: 'Review SQL' }).click()
+  await expect(table).toContainText('ALTER TABLE grid_rows ADD COLUMN notes varchar(80)')
+  await table.getByRole('button', { name: 'Apply change' }).click()
+  await expect(table).toHaveCount(0)
+  await page.getByRole('button', { name: 'Permissions', exact: true }).click()
+  const access = page.getByRole('dialog', { name: 'Permissions and accounts' })
+  await expect(access.getByRole('textbox', { name: /Account host/ })).toHaveValue('192.168.65.1')
+  await access.getByLabel('Account name').fill('fixture_account')
+  await access.getByRole('button', { name: 'Check current access' }).click()
+  await expect(access.getByText('Has access', { exact: true })).toBeVisible()
+  await expect(access.getByRole('button', { name: 'Review SQL' })).toBeDisabled()
+  await access.getByRole('checkbox', { name: /^SELECT/ }).check()
+  await access.getByRole('checkbox', { name: /^INSERT/ }).check()
+  await access.getByRole('button', { name: 'Review SQL' }).click()
+  await expect(access).toContainText('GRANT SELECT, INSERT ON querylight_test.* TO fixture_account')
+  await access.getByRole('button', { name: 'Back', exact: true }).click()
+  await access.getByRole('combobox', { name: 'Action' }).selectOption('create')
+  await access.getByLabel('Password').fill('fixture-secret')
+  await access.getByRole('button', { name: 'Review SQL' }).click()
+  await expect(access).toContainText('[password entered]')
+  await expect(access).not.toContainText('fixture-secret')
+  await access.getByRole('button', { name: 'Apply change' }).click()
+  await expect(access).toHaveCount(0)
+})

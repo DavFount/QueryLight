@@ -278,7 +278,9 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify the native macOS app reports a conflict and retains the draft in Review Changes after a competing MariaDB update (user screenshots, 2026-11-27).
 - [ ] Verify the native Apply Changes workflow on Windows.
 
-- [ ] Implement explicit transactions on dedicated editor connections.
+- [x] Implement explicit transactions on dedicated editor connections across all three engines. Live fixtures verify commit, rollback, and implicit DDL commit feedback.
+- [x] Verify the permissions checklist, account host detection, and sign-in with a newly created account in the packaged macOS app (user-confirmed, 2026-11-29).
+- [ ] Record native transaction and table-editor acceptance by engine. [Cross-engine management checks](testing-m1.md#cross-engine-management)
 - [ ] Validate implicit DDL commits and transaction/connection-loss recovery.
 - [ ] Add table editing only with reliable row identity and conflict feedback.
 - [ ] Configure CI to reproduce install, checks, and Windows builds.

@@ -99,11 +99,12 @@ type ExecutionRequest struct {
 	Mode          string `json:"mode"`
 }
 type OperationView struct {
-	TransactionState string       `json:"transactionState,omitempty"`
-	ID               string       `json:"id"`
-	Status           string       `json:"status"`
-	Result           *QueryResult `json:"result"`
-	Error            *Failure     `json:"error"`
+	TransactionNotice string       `json:"transactionNotice,omitempty"`
+	TransactionState  string       `json:"transactionState,omitempty"`
+	ID                string       `json:"id"`
+	Status            string       `json:"status"`
+	Result            *QueryResult `json:"result"`
+	Error             *Failure     `json:"error"`
 }
 
 // Positions address cells in a server-owned inspection, never database rows.

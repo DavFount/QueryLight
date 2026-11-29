@@ -2,6 +2,7 @@ package application
 
 import (
 	"encoding/hex"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -9,6 +10,7 @@ import (
 )
 
 type CreateColumn struct {
+	catalogType  string
 	Name         string `json:"name"`
 	Type         string `json:"type"`
 	Nullable     bool   `json:"nullable"`
@@ -28,6 +30,10 @@ type CreatePreview struct {
 }
 
 func createObjectSQL(engine string, req CreateObjectRequest) CreatePreview {
+	return renderObjectSQL(engine, req, false)
+}
+
+func renderObjectSQL(engine string, req CreateObjectRequest, columnOnly bool) CreatePreview {
 	invalid := func(message string) CreatePreview { return CreatePreview{Error: failure("validation", message)} }
 	nameOK := func(name string) bool {
 		return validTableNames(engine, name)
@@ -56,11 +62,15 @@ func createObjectSQL(engine string, req CreateObjectRequest) CreatePreview {
 			return invalid("Enter unique column names within the server identifier limit.")
 		}
 		seen[nameKey] = true
-		if !validCreateType(engine, column.Type) {
+		if column.catalogType == "" && !validCreateType(engine, column.Type) {
 			return invalid("Choose a type supported by this form.")
 		}
 		name := quoteTableIdentifier(engine, column.Name)
-		definition := name + " " + column.Type
+		typ := column.Type
+		if column.catalogType != "" {
+			typ = column.catalogType
+		}
+		definition := name + " " + typ
 		if column.PrimaryKey {
 			keys = append(keys, name)
 		}
@@ -91,15 +101,14 @@ func createObjectSQL(engine string, req CreateObjectRequest) CreatePreview {
 			if len(column.DefaultValue) > 1024 || !utf8.ValidString(column.DefaultValue) || strings.ContainsRune(column.DefaultValue, 0) {
 				return invalid("Default literals must fit within 1 KiB and contain no NUL characters.")
 			}
-			if engine != enginePostgres {
-				definition += " DEFAULT (CONVERT(X'" + hex.EncodeToString([]byte(column.DefaultValue)) + "' USING utf8mb4))"
-				break
-			}
-			definition += " DEFAULT E'" + strings.ReplaceAll(strings.ReplaceAll(column.DefaultValue, "\\", "\\\\"), "'", "''") + "'"
+			definition += " DEFAULT " + defaultLiteral(engine, column.DefaultValue)
 		default:
 			return invalid("Choose a supported default.")
 		}
 		columns = append(columns, definition)
+	}
+	if columnOnly {
+		return CreatePreview{SQL: columns[0]}
 	}
 	if len(keys) > 0 {
 		columns = append(columns, "PRIMARY KEY ("+strings.Join(keys, ", ")+")")
@@ -111,13 +120,43 @@ func createObjectSQL(engine string, req CreateObjectRequest) CreatePreview {
 	return CreatePreview{SQL: statement}
 }
 
+func defaultLiteral(engine, value string) string {
+	if engine != enginePostgres {
+		return "(CONVERT(X'" + hex.EncodeToString([]byte(value)) + "' USING utf8mb4))"
+	}
+	return "E'" + strings.ReplaceAll(strings.ReplaceAll(value, "\\", "\\\\"), "'", "''") + "'"
+}
+
+var enumCreateType = regexp.MustCompile(`^(?:enum|set)\( *'(?:[^'\\\x00]|'')*'(?: *, *'(?:[^'\\\x00]|'')*')* *\)$`)
+
+var parameterizedCreateType = regexp.MustCompile(`^([a-z][a-z0-9 ]*)\(([0-9]{1,6})(?:, *([0-9]{1,6}))?\)$`)
+
 func validCreateType(engine, typ string) bool {
-	switch typ {
-	case "text", "integer", "bigint", "boolean", "numeric", "date":
+	if len(typ) > 4096 || !utf8.ValidString(typ) {
+		return false
+	}
+	if engine != enginePostgres && enumCreateType.MatchString(typ) {
 		return true
-	case "uuid", "timestamp with time zone":
+	}
+	if parts := parameterizedCreateType.FindStringSubmatch(typ); parts != nil {
+		switch parts[1] {
+		case "varchar", "char", "bit":
+			return parts[3] == ""
+		case "decimal", "numeric":
+			return true
+		case "time", "timestamp":
+			return parts[3] == ""
+		case "datetime", "binary", "varbinary":
+			return engine != enginePostgres && parts[3] == ""
+		}
+	}
+
+	switch typ {
+	case "text", "integer", "bigint", "boolean", "numeric", "date", "real", "timestamp", "time", "json", "smallint":
+		return true
+	case "uuid", "timestamp with time zone", "bytea", "jsonb", "money", "interval", "inet", "cidr", "macaddr", "xml", "serial", "bigserial", "smallserial", "double precision":
 		return engine == enginePostgres
-	case "varchar(255)", "datetime", "timestamp", "decimal(20, 6)", "json", "blob", "double":
+	case "datetime", "blob", "double", "float", "tinyint", "mediumint", "tinytext", "mediumtext", "longtext", "tinyblob", "mediumblob", "longblob", "year", "geometry", "point", "linestring", "polygon", "multipoint", "multilinestring", "multipolygon", "geometrycollection":
 		return engine != enginePostgres
 	default:
 		return false
@@ -129,10 +168,20 @@ func (s *Service) PreviewCreateObject(req CreateObjectRequest) CreatePreview {
 	if fail != nil {
 		return CreatePreview{Error: fail}
 	}
+	columns, fail := s.resolveColumnTypes(req.ConnectionID, req.Columns)
+	if fail != nil {
+		return CreatePreview{Error: fail}
+	}
+	req.Columns = columns
 	return createObjectSQL(c.info.Engine, req)
 }
 
 func (s *Service) StartCreateObject(req CreateObjectRequest) ActionReply {
+	columns, fail := s.resolveColumnTypes(req.ConnectionID, req.Columns)
+	if fail != nil {
+		return ActionReply{Error: fail}
+	}
+	req.Columns = columns
 	return s.startTableDDL(req.ConnectionID, func(engine string) CreatePreview { return createObjectSQL(engine, req) },
 		"Created successfully.", "create_unknown", "Creation could not be confirmed. Refresh the explorer before retrying.")
 }

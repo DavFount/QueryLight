@@ -117,3 +117,30 @@ func (a *App) PreviewTableDrop(req application.DropTableRequest) application.Cre
 func (a *App) StartTableDrop(req application.DropTableRequest) application.ActionReply {
 	return a.service.StartTableDrop(req)
 }
+
+func (a *App) PreviewTableDesign(req application.TableDesignRequest) application.CreatePreview {
+	return a.service.PreviewTableDesign(req)
+}
+
+func (a *App) StartTableDesign(req application.TableDesignRequest) application.ActionReply {
+	return a.service.StartTableDesign(req)
+}
+
+func (a *App) PreviewAccess(req application.AccessRequest) application.CreatePreview {
+	return a.service.PreviewAccess(req)
+}
+func (a *App) StartAccess(req application.AccessRequest) application.ActionReply {
+	return a.service.StartAccess(req)
+}
+
+func (a *App) ListColumnTypes(connectionID string) application.ColumnTypesReply {
+	return a.service.ListColumnTypes(connectionID)
+}
+
+func (a *App) CheckAccess(req application.AccessRequest) application.AccessCheckReply {
+	return a.service.CheckAccess(req)
+}
+
+func (a *App) AccountClientHost(connectionID string) application.AccountClientHostReply {
+	return a.service.AccountClientHost(connectionID)
+}

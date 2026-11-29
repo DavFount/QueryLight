@@ -71,3 +71,9 @@ For table inspection, quote discovered identifiers with escaped backticks and bi
 References: [driver documentation](https://github.com/go-sql-driver/mysql) covers cancellation and parseTime; [Wails v2 layout](https://v2.wails.io/docs/gettingstarted/firstproject/) describes build inputs.
 
 MariaDB and MySQL use the same preview request and page bounds as PostgreSQL. The Go adapter validates column names against catalog metadata, quotes them, and binds filter values. Exact matching compares UTF-8 bytes. Contains lowercases both inputs and performs a literal substring comparison. Sorting uses native column values with NULLs last and a primary-key tie-breaker. Keyless objects support a bounded first page.
+
+Editor transaction controls use PostgreSQL connection status and MariaDB's session transaction variable. For MySQL, Querylight probes the dedicated connection with a uniquely named empty savepoint around explicit transaction controls and while tracking an active transaction. It reports an ended transaction after statements such as implicit-commit DDL and treats a failed probe as unknown.
+
+The table designer validates identifiers and column declarations in Go. PostgreSQL catalog selections resolve to quoted names on the current server. MariaDB and MySQL type and nullability changes check existing column attributes before rendering a replacement definition. Access tools use the connected account's database permissions. The account review contains a password placeholder, and the password goes to Go only when applying the account creation.
+
+The access checklist sends selected privileges as one reviewed GRANT or REVOKE. Database-level grants on MariaDB and MySQL in wildcard mode escape literal underscores and percent signs. MySQL servers using literal database grants keep the original database name.

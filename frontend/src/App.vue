@@ -2,6 +2,8 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import AccessManager from './components/AccessManager.vue'
+import TableDesign from './components/TableDesign.vue'
 import DropTable from './components/DropTable.vue'
 import RenameTable from './components/RenameTable.vue'
 import CreateObject from './components/CreateObject.vue'
@@ -44,6 +46,7 @@ interface Tab {
   tableType?: string
   editorID?: string
   transactionState?: string
+  transactionNotice?: string
   sql: string
   edited?: boolean
   closing?: boolean
@@ -138,6 +141,17 @@ function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: stri
 const addingRow = ref<Tab>()
 const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
 const renaming = ref<{ workspace: Workspace; tab: Tab }>()
+const accessWorkspace = ref<Workspace>()
+const designing = ref<{ workspace: Workspace; tab: Tab }>()
+function completeDesign() {
+  const target = designing.value
+  designing.value = undefined
+  if (target) {
+    target.tab.preview = undefined
+    target.tab.previousOffsets = undefined
+    void run(target.workspace, target.tab)
+  }
+}
 const dropping = ref<{ workspace: Workspace; tab: Tab }>()
 async function completeDrop() {
   const target = dropping.value
@@ -725,7 +739,10 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
             tab.previousOffsets = previousOffsets
           }
         }
-        if (tab.kind === 'sql') tab.transactionState = operation.transactionState
+        if (tab.kind === 'sql') {
+          tab.transactionState = operation.transactionState
+          tab.transactionNotice = operation.transactionNotice
+        }
         tab.error = operation.error ?? undefined
         tab.lost = Boolean(operation.error?.sessionLost)
         break
@@ -1089,6 +1106,7 @@ onBeforeUnmount(() => {
         <div class="create-actions">
           <button v-if="workspace.connection.engine === 'postgresql'" :disabled="workspace.metadataBusy || disconnecting" @click="creating = { workspace, kind: 'schema' }">New schema</button>
           <button :disabled="workspace.metadataBusy || disconnecting || !workspace.schema" @click="creating = { workspace, kind: 'table' }">New table</button>
+          <button :disabled="disconnecting" @click="accessWorkspace = workspace">Permissions</button>
         </div>
         <label class="schema-select"
           >{{ workspace.connection.engine === 'postgresql' ? 'Schema' : 'Database' }}<select
@@ -1218,12 +1236,13 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
-            <div v-if="workspace.connection.engine === 'postgresql'" class="transaction-toolbar">
-              <span role="status">{{ activeTab.lost ? 'Session lost' : activeTab.transactionState === 'failed' ? 'Transaction failed · Rollback required' : activeTab.transactionState === 'open' ? 'Transaction open' : 'No open transaction' }}</span>
-              <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || ['open', 'failed'].includes(activeTab.transactionState ?? '')" @click="runTransaction(workspace, activeTab, 'begin')">Begin</button>
+            <div class="transaction-toolbar">
+              <span role="status">{{ activeTab.lost ? 'Session lost' : activeTab.transactionState === 'failed' ? 'Transaction failed · Rollback required' : activeTab.transactionState === 'unknown' ? 'Transaction status unavailable' : activeTab.transactionState === 'open' ? 'Transaction open' : 'No open transaction' }}</span>
+              <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || ['open', 'failed', 'unknown'].includes(activeTab.transactionState ?? '')" @click="runTransaction(workspace, activeTab, 'begin')">Begin</button>
               <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || activeTab.transactionState !== 'open'" @click="runTransaction(workspace, activeTab, 'commit')">Commit</button>
               <button :disabled="activeTab.busy || activeTab.lost || activeTab.closing || disconnecting || !['open', 'failed'].includes(activeTab.transactionState ?? '')" @click="runTransaction(workspace, activeTab, 'rollback')">Rollback</button>
             </div>
+            <p v-if="activeTab.transactionNotice" class="result-notice" role="status">{{ activeTab.transactionNotice }}</p>
             <p v-if="workspace.history?.enabled && workspace.history.notice" class="result-notice">
               Query history saves submitted SQL as plain text on this device, including values typed into queries.
               You can turn it off in <button class="link-button" aria-haspopup="dialog" @click="showHistory(workspace)">History settings</button>.
@@ -1281,6 +1300,9 @@ onBeforeUnmount(() => {
           <div v-else class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
             ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? ((activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
+            ><button v-if="activeTab.tableType === 'BASE TABLE'"
+              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
+              @click="designing = { workspace, tab: activeTab }">Edit table</button
             ><button v-if="activeTab.tableType === 'BASE TABLE'"
               :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
               @click="renaming = { workspace, tab: activeTab }">Rename table</button
@@ -1407,6 +1429,10 @@ onBeforeUnmount(() => {
       @cancel="confirm = undefined"
       @accept="acceptConfirm"
     />
+    <AccessManager v-if="accessWorkspace" :connection-i-d="accessWorkspace.connection.id" :engine="accessWorkspace.connection.engine ?? 'mysql'"
+      :database="accessWorkspace.connection.database" :schema="accessWorkspace.schema" @close="accessWorkspace = undefined" />
+    <TableDesign v-if="designing?.tab.result?.table && designing.tab.table" :connection-i-d="designing.workspace.connection.id" :engine="designing.workspace.connection.engine ?? 'mysql'"
+      :table="designing.tab.table" :schema="designing.tab.schema" :columns="designing.tab.result.table.columns" @close="designing = undefined" @applied="completeDesign" />
     <DropTable v-if="dropping?.tab.table" :connectionID="dropping.workspace.connection.id" :engine="dropping.workspace.connection.engine ?? 'mysql'" :schema="dropping.tab.schema" :table="dropping.tab.table"
       @close="dropping = undefined" @dropped="completeDrop" @uncertain="checkDropOutcome" />
     <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
