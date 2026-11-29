@@ -63,7 +63,8 @@ Table rename uses reviewed DDL and refreshes the explorer and open table tab. Af
 
 ### Remaining engine parity
 
-- Add MariaDB and MySQL server-side filters, sorting, and keyed pagination to match the PostgreSQL preview workflow.
+Server-side filters, sorting, and keyed pagination are implemented on all three engines. [Native browsing test steps](testing-m1.md#cross-engine-table-browsing)
+
 - Add explicit MariaDB and MySQL editor transaction controls and report implicit commits.
 - Add database creation for MariaDB and MySQL, corresponding to PostgreSQL schema creation within a connected database. Add PostgreSQL database creation as a separate administrator action.
 - Track feature availability per engine as the table designer, account tools, and administration workflows land.

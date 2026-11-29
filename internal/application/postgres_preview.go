@@ -16,28 +16,24 @@ const maxPreviewFilterBytes = 4096
 var errPreviewColumn = errors.New("unknown preview column")
 var errPreviewSortType = errors.New("unsupported preview sort type")
 
-type PostgresPreviewFilter struct {
+type TablePreviewFilter struct {
 	Column string `json:"column"`
 	Op     string `json:"op"`
 	Value  string `json:"value"`
 }
 
-type PostgresPreviewRequest struct {
-	Offset        int                     `json:"offset,omitempty"`
-	PageSize      int                     `json:"pageSize,omitempty"`
-	ConnectionID  string                  `json:"connectionID"`
-	Schema        string                  `json:"schema"`
-	Table         string                  `json:"table"`
-	Filters       []PostgresPreviewFilter `json:"filters"`
-	SortColumn    string                  `json:"sortColumn"`
-	SortDirection string                  `json:"sortDirection"`
+type TablePreviewRequest struct {
+	Offset        int                  `json:"offset,omitempty"`
+	PageSize      int                  `json:"pageSize,omitempty"`
+	ConnectionID  string               `json:"connectionID"`
+	Schema        string               `json:"schema"`
+	Table         string               `json:"table"`
+	Filters       []TablePreviewFilter `json:"filters"`
+	SortColumn    string               `json:"sortColumn"`
+	SortDirection string               `json:"sortDirection"`
 }
 
-func (r PostgresPreviewRequest) hasOptions() bool {
-	return r.Offset != 0 || r.PageSize != 0 || len(r.Filters) != 0 || r.SortColumn != "" || r.SortDirection != ""
-}
-
-func (r PostgresPreviewRequest) validate() *Failure {
+func (r TablePreviewRequest) validate() *Failure {
 	if r.Offset < 0 || r.Offset > maxPreviewOffset || !validPageSize(r.PageSize) {
 		return failure("validation", "Choose a valid preview page within the first 100,000 rows.")
 	}
@@ -79,7 +75,7 @@ func validPreviewColumn(value string) bool {
 
 // Names are catalog-validated and quoted, operators are fixed, and user values
 // are passed as text parameters. PostgreSQL sorts by the actual column type.
-func postgresPreviewSQL(relation string, columns map[string]bool, keys []string, req PostgresPreviewRequest) (string, [][]byte, error) {
+func postgresPreviewSQL(relation string, columns map[string]bool, keys []string, req TablePreviewRequest) (string, [][]byte, error) {
 	statement := "SELECT * FROM " + relation
 	predicates := make([]string, 0, len(req.Filters))
 	args := make([][]byte, 0, len(req.Filters))
@@ -124,16 +120,6 @@ func postgresPreviewSQL(relation string, columns map[string]bool, keys []string,
 	if len(order) > 0 {
 		statement += " ORDER BY " + strings.Join(order, ", ")
 	}
-	if len(keys) == 0 && req.Offset != 0 {
-		return "", nil, &applyFailure{failure("validation", "Pagination requires a primary key.")}
-	}
-	size := MaxRows
-	if req.PageSize != 0 && len(keys) > 0 {
-		size = req.PageSize
-	}
-	statement += fmt.Sprintf(" LIMIT %d", size+1)
-	if req.Offset != 0 {
-		statement += fmt.Sprintf(" OFFSET %d", req.Offset)
-	}
-	return statement, args, nil
+	limit, err := previewLimit(req, len(keys) != 0)
+	return statement + limit, args, err
 }

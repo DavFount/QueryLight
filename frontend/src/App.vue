@@ -8,7 +8,7 @@ import CreateObject from './components/CreateObject.vue'
 import InsertRow from './components/InsertRow.vue'
 import DraftReview from './components/DraftReview.vue'
 import QueryHistory from './components/QueryHistory.vue'
-import PostgresPreviewFilters from './components/PostgresPreviewFilters.vue'
+import TablePreviewFilters from './components/TablePreviewFilters.vue'
 import SavedQueries from './components/SavedQueries.vue'
 import { useSQLRecovery, type SQLDraft } from './features/sql-recovery'
 import { application } from '../wailsjs/go/models'
@@ -25,7 +25,7 @@ import {
   type Table,
 } from './services/database'
 
-type PreviewOptions = Pick<application.PostgresPreviewRequest, 'filters' | 'sortColumn' | 'sortDirection' | 'offset' | 'pageSize'>
+type PreviewOptions = Pick<application.TablePreviewRequest, 'filters' | 'sortColumn' | 'sortDirection' | 'offset' | 'pageSize'>
 const defaultPreview: PreviewOptions = { filters: [], sortColumn: '', sortDirection: '', offset: 0, pageSize: 0 }
 
 interface Tab {
@@ -662,7 +662,7 @@ async function openTable(table: Table) {
   w.activeTab = tab.id
   await run(w, tab)
 }
-function changePreviewFilters(w: Workspace, tab: Tab, filters: application.PostgresPreviewFilter[]) {
+function changePreviewFilters(w: Workspace, tab: Tab, filters: application.TablePreviewFilter[]) {
   void run(w, tab, { ...(tab.preview ?? defaultPreview), filters, offset: 0 }, '', [])
 }
 function changePreviewSort(w: Workspace, tab: Tab, column: string) {
@@ -686,11 +686,11 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
   if (pendingDraftRows(tab)) return
   if (tab.busy || tab.lost || tab.closing || disconnecting.value || (tab.kind === 'sql' && !transaction && !tab.sql.trim())) return
   const generation = ++tab.generation
-  const postgresPreview = tab.kind === 'table' && w.connection.engine === 'postgresql'
+  const tablePreview = tab.kind === 'table'
   tab.busy = true
   tab.error = undefined
   if (tab.kind === 'table') tab.inspectionReady = false
-  if (!postgresPreview) tab.result = undefined
+  if (!tablePreview) tab.result = undefined
   try {
     if (tab.operation) {
       await db.ReleaseOperation(tab.operation)
@@ -700,12 +700,10 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
     const recordHistory = tab.kind === 'sql' && !transaction && Boolean(w.history?.enabled)
     const reply = checked(
       await (tab.kind === 'table'
-        ? postgresPreview
-          ? db.StartPostgresPreview(new application.PostgresPreviewRequest({
+        ? db.StartTablePreview(new application.TablePreviewRequest({
             connectionID: w.connection.id, schema: tab.schema, table: tab.table!, ...preview,
             pageSize,
           }))
-          : db.StartInspection(w.connection.id, tab.schema, tab.table!)
         : db.StartExecution({ editorID: tab.editorID!, sql: tab.sql, mode: tab.mode, recordHistory, transaction })),
     )
     if (!alive || generation !== tab.generation || !w.tabs.includes(tab)) {
@@ -722,7 +720,7 @@ async function run(w: Workspace, tab: Tab, preview = tab.preview ?? defaultPrevi
         if (operation.status === 'succeeded' && operation.result) {
           tab.result = operation.result
           if (tab.kind === 'table') tab.inspectionReady = true
-          if (postgresPreview) {
+          if (tablePreview) {
             tab.preview = { ...preview, pageSize }
             tab.previousOffsets = previousOffsets
           }
@@ -1257,7 +1255,7 @@ onBeforeUnmount(() => {
                   <option value="rows">Rows</option><option value="statement">Statement</option>
                 </select>
               </label>
-              <label>Rows per new PostgreSQL preview page
+              <label>Rows per new table preview page
                 <select :value="preferences.pageSize" :disabled="preferencesBusy" @change="changePreference('pageSize', $event)">
                   <option :value="100">100</option><option :value="250">250</option><option :value="500">500</option>
                 </select>
@@ -1291,7 +1289,7 @@ onBeforeUnmount(() => {
               @click="dropping = { workspace, tab: activeTab }">Delete table</button
             ><button v-if="activeTab.result?.table?.insertCandidate" :disabled="!activeTab.inspectionReady || activeTab.busy || activeTab.error?.outcomeUnknown"
               @click="addingRow = activeTab">Add row</button
-            ><button v-if="workspace.connection.engine === 'postgresql' && activeTab.result"
+            ><button v-if="activeTab.result"
               :aria-expanded="Boolean(activeTab.filtersOpen)" :disabled="activeTab.busy"
               @click="activeTab.filtersOpen = !activeTab.filtersOpen">
               Filters<span v-if="activeTab.preview?.filters.length"> · {{ activeTab.preview.filters.length }}</span>
@@ -1303,7 +1301,7 @@ onBeforeUnmount(() => {
               Cancel</button
             ><button v-else :disabled="activeTab.applying" @click="refreshTable(workspace, activeTab)">↻ Refresh</button>
           </div>
-          <PostgresPreviewFilters v-if="activeTab.kind === 'table' && activeTab.filtersOpen && activeTab.result"
+          <TablePreviewFilters v-if="activeTab.kind === 'table' && activeTab.filtersOpen && activeTab.result"
             :columns="activeTab.result.columns" :filters="activeTab.preview?.filters ?? []" :busy="activeTab.busy || Boolean(pendingDraftRows(activeTab))"
             @change="(filters) => changePreviewFilters(workspace!, activeTab!, filters)" />
           <div class="results-header">
@@ -1340,12 +1338,12 @@ onBeforeUnmount(() => {
           </div>
           <ResultsGrid
             v-if="activeTab.result"
-            :key="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'
+            :key="activeTab.kind === 'table'
               ? activeTab.id : `${activeTab.id}-${activeTab.generation}`"
             :result="activeTab.result"
             :drafts="activeTab.drafts" :deletes="activeTab.deletes" @delete-row="(row) => queueDelete(activeTab!, row)"
             :draft-disabled="activeTab.busy || !activeTab.inspectionReady || Boolean(activeTab.error?.outcomeUnknown)"
-            :sortable="activeTab.kind === 'table' && workspace.connection.engine === 'postgresql'"
+            :sortable="activeTab.kind === 'table'"
             :sort-column="activeTab.preview?.sortColumn" :sort-direction="activeTab.preview?.sortDirection"
             :sort-disabled="activeTab.busy || Boolean(pendingDraftRows(activeTab))"
             @sort="(column) => changePreviewSort(workspace!, activeTab!, column)"
@@ -1378,7 +1376,7 @@ onBeforeUnmount(() => {
             <span role="status">{{ pendingDraftRows(activeTab) }} pending rows · {{ Object.keys(activeTab.drafts).length }} changed cells</span>
             <button :disabled="activeTab.busy" @click="reviewing = activeTab">Review Changes</button>
             <button :disabled="activeTab.busy || activeTab.error?.outcomeUnknown" @click="discardDrafts(activeTab)">Discard Changes</button>
-            <small v-if="workspace.connection.engine === 'postgresql'">Apply or discard drafts before changing the preview.</small>
+            <small>Apply or discard drafts before changing the preview.</small>
             <button class="primary" :disabled="!canApply(activeTab)" @click="applyDrafts(workspace, activeTab)">Apply Changes</button>
           </div>
         </template>

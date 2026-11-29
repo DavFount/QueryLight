@@ -142,12 +142,12 @@ export function StartInspection(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartInspection'](arg1, arg2, arg3);
 }
 
-export function StartPostgresPreview(arg1) {
-  return window['go']['main']['App']['StartPostgresPreview'](arg1);
-}
-
 export function StartTableDrop(arg1) {
   return window['go']['main']['App']['StartTableDrop'](arg1);
+}
+
+export function StartTablePreview(arg1) {
+  return window['go']['main']['App']['StartTablePreview'](arg1);
 }
 
 export function StartTableRename(arg1) {

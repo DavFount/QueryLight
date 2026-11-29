@@ -120,7 +120,7 @@ func setPostgresEditorSchema(ctx context.Context, conn *sql.Conn, schema string)
 	return err
 }
 
-func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, preview PostgresPreviewRequest) (*QueryResult, error) {
+func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, preview TablePreviewRequest) (*QueryResult, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
@@ -159,29 +159,7 @@ func inspectPostgres(ctx context.Context, db *sql.DB, schema, table string, prev
 		}
 		return nil, err
 	}
-	result.Table = metadata
-	result.Notice = "Table preview · first 500 rows."
-	if len(metadata.PrimaryKey) != 0 {
-		size := preview.PageSize
-		if size != 0 && len(result.Rows) > size {
-			result.Rows = result.Rows[:size]
-			result.Truncated = true
-		}
-		if result.Truncated && len(result.Rows) > 0 && preview.Offset+len(result.Rows) <= maxPreviewOffset {
-			result.NextOffset = preview.Offset + len(result.Rows)
-		}
-		if len(result.Rows) > 0 {
-			result.Notice = fmt.Sprintf("Table preview · rows %d–%d.", preview.Offset+1, preview.Offset+len(result.Rows))
-		} else {
-			result.Notice = "Table preview · no rows on this page."
-		}
-		if result.Truncated && result.NextOffset == 0 {
-			result.Notice += " Preview limit reached. Use filters to narrow the result."
-		}
-	}
-	if len(metadata.PrimaryKey) == 0 {
-		result.Notice += " No primary key: order may change."
-	}
+	finishTablePreview(result, metadata, preview, len(metadata.PrimaryKey) != 0)
 	return result, nil
 }
 

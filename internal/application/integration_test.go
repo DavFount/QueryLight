@@ -68,6 +68,47 @@ func TestLiveDatabaseWorkflow(t *testing.T) {
 			if tables.Error != nil || len(tables.Tables) < 7 {
 				t.Fatalf("tables: %+v", tables)
 			}
+			fetchPreview := func(req TablePreviewRequest) *QueryResult {
+				t.Helper()
+				req.ConnectionID, req.Schema = id, "querylight_test"
+				start := s.StartTablePreview(req)
+				if start.Error != nil {
+					t.Fatal(start.Error)
+				}
+				defer s.ReleaseOperation(start.ID)
+				result := await(t, s, start.ID)
+				if result.Error != nil {
+					t.Fatal(result.Error)
+				}
+				return result.Result
+			}
+			first := fetchPreview(TablePreviewRequest{Table: "grid_rows", PageSize: 100})
+			next := fetchPreview(TablePreviewRequest{Table: "grid_rows", PageSize: 100, Offset: first.NextOffset})
+			if len(first.Rows) != 100 || first.NextOffset != 100 || next.Rows[0][0].Value != "101" {
+				t.Fatalf("invalid preview page: first rows %d and next offset %d; next first row %s", len(first.Rows), first.NextOffset, next.Rows[0][0].Value)
+			}
+			outside := fetchPreview(TablePreviewRequest{Table: "grid_rows", PageSize: 100, Filters: []TablePreviewFilter{
+				{Column: "label", Op: "contains", Value: "SYNTHETIC ROW 99"},
+			}, SortColumn: "id", SortDirection: "desc"})
+			if len(outside.Rows) != 11 || outside.Rows[0][0].Value != "999" || outside.Rows[10][0].Value != "99" {
+				t.Fatalf("filter or native sort failed: %+v", outside.Rows)
+			}
+			nulls := fetchPreview(TablePreviewRequest{Table: "value_samples", Filters: []TablePreviewFilter{
+				{Column: "nullable_text", Op: "is_null"}, {Column: "empty_text", Op: "equals", Value: ""},
+			}})
+			if len(nulls.Rows) != 1 || nulls.Rows[0][1].Kind != "null" || nulls.Rows[0][2].Value != "" || nulls.Rows[0][4].Value != "18446744073709551615" || nulls.Rows[0][5].Value != "12345678901234567890.1234500000" {
+				t.Fatalf("filtered native values differ: %+v", nulls.Rows)
+			}
+			quotedFilter := fetchPreview(TablePreviewRequest{Table: "odd`table name", Filters: []TablePreviewFilter{
+				{Column: "odd`column", Op: "equals", Value: "Identifier quoting fixture"},
+			}})
+			if len(quotedFilter.Rows) != 1 || quotedFilter.NextOffset != 0 {
+				t.Fatalf("unexpected keyless preview: %+v", quotedFilter)
+			}
+			literalWildcard := fetchPreview(TablePreviewRequest{Table: "grid_rows", Filters: []TablePreviewFilter{{Column: "label", Op: "contains", Value: "%"}}})
+			if len(literalWildcard.Rows) != 0 {
+				t.Fatal("contains interpreted a wildcard")
+			}
 			editor := s.OpenEditor(id, "querylight_test")
 			if editor.Error != nil {
 				t.Fatal(editor.Error)

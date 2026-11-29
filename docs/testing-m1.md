@@ -237,3 +237,11 @@ Use a disposable fixture. Table deletion permanently removes the table and its d
 3. Open **Review Changes**, choose **Apply Changes**, and verify the generated keys and distinct text values.
 4. Select a cell in one of the new rows, choose **Queue row deletion**, review, and apply. Confirm the selected row disappears.
 5. On a table with a separate integer column, use **Edit local draft** to set it to `42`. Apply and verify the stored value. Repeat on the other engines.
+
+## Cross-engine table browsing
+
+1. Connect to the local MariaDB fixture and open `querylight_test.grid_rows`. Verify the first page starts with ID 1. Choose **Next** and verify the second page starts with ID 501 at the default 500-row setting. Choose **Previous** and verify ID 1 returns.
+2. Click the **id** column twice to sort descending. Verify the first row is ID 1000. Click the header again to restore the default order.
+3. Open **Filters**, select **id**, choose **equals**, and enter `999`. Verify only ID 999 appears, even though it is outside the default first page. Remove the filter and verify the preview returns to page 1.
+4. Open `value_samples`. Add an **is NULL** filter on `nullable_text` and an **equals** filter with a blank value on `empty_text`. Verify only the row whose nullable field is actually NULL appears.
+5. Repeat on MySQL and confirm the existing PostgreSQL controls still work. In **SQL settings**, change the page size to 100 and open a new keyed preview. Verify it shows 100 rows before restoring your preferred setting.

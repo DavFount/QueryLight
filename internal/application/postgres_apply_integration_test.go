@@ -36,10 +36,10 @@ func TestLivePostgreSQLApplyDrafts(t *testing.T) {
 	c := s.connections[id]
 	db := c.db
 
-	inspection := func(req PostgresPreviewRequest) OperationView {
+	inspection := func(req TablePreviewRequest) OperationView {
 		t.Helper()
 		req.ConnectionID = id
-		start := s.StartPostgresPreview(req)
+		start := s.StartTablePreview(req)
 		if start.Error != nil {
 			t.Fatal(start.Error)
 		}
@@ -50,15 +50,15 @@ func TestLivePostgreSQLApplyDrafts(t *testing.T) {
 		t.Cleanup(func() { s.ReleaseOperation(start.ID) })
 		return op
 	}
-	sample := inspection(PostgresPreviewRequest{Schema: "public", Table: "editable_samples"})
+	sample := inspection(TablePreviewRequest{Schema: "public", Table: "editable_samples"})
 	if !sample.Result.Table.EditCandidate || sample.Result.Table.Columns[0].ReadOnly == false ||
 		sample.Result.Table.Columns[1].ReadOnly {
 		t.Fatal("fixture column privileges were not reflected in edit eligibility")
 	}
-	if inspection(PostgresPreviewRequest{Schema: "public", Table: "ready_view"}).Result.Table.EditCandidate {
+	if inspection(TablePreviewRequest{Schema: "public", Table: "ready_view"}).Result.Table.EditCandidate {
 		t.Fatal("view was reported editable")
 	}
-	if inspection(PostgresPreviewRequest{Schema: "public", Table: "grid_rows"}).Result.Table.EditCandidate {
+	if inspection(TablePreviewRequest{Schema: "public", Table: "grid_rows"}).Result.Table.EditCandidate {
 		t.Fatal("select-only table was reported editable")
 	}
 
@@ -101,7 +101,7 @@ func TestLivePostgreSQLApplyDrafts(t *testing.T) {
 		}
 	}
 	preview := func() OperationView {
-		return inspection(PostgresPreviewRequest{Schema: schema, Table: name})
+		return inspection(TablePreviewRequest{Schema: schema, Table: name})
 	}
 
 	snapshot := preview()
@@ -118,8 +118,8 @@ func TestLivePostgreSQLApplyDrafts(t *testing.T) {
 	expectCode(apply(snapshot, changes...), "conflict")
 	labels("First|second")
 
-	filtered := inspection(PostgresPreviewRequest{Schema: schema, Table: name,
-		SortColumn: "id", SortDirection: "desc", Filters: []PostgresPreviewFilter{{Column: "label", Op: "contains", Value: "second"}}})
+	filtered := inspection(TablePreviewRequest{Schema: schema, Table: name,
+		SortColumn: "id", SortDirection: "desc", Filters: []TablePreviewFilter{{Column: "label", Op: "contains", Value: "second"}}})
 	op := apply(filtered, DraftChange{Row: 0, Column: 2, Text: "Changed second"}, DraftChange{Row: 0, Column: 3, Null: true})
 	if op.Error != nil || op.Result.AffectedRows != "1" {
 		t.Fatalf("filtered apply failed: %+v", op.Error)

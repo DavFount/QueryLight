@@ -676,66 +676,6 @@ export namespace application {
 		    return a;
 		}
 	}
-	export class PostgresPreviewFilter {
-	    column: string;
-	    op: string;
-	    value: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new PostgresPreviewFilter(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.column = source["column"];
-	        this.op = source["op"];
-	        this.value = source["value"];
-	    }
-	}
-	export class PostgresPreviewRequest {
-	    offset?: number;
-	    pageSize?: number;
-	    connectionID: string;
-	    schema: string;
-	    table: string;
-	    filters: PostgresPreviewFilter[];
-	    sortColumn: string;
-	    sortDirection: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new PostgresPreviewRequest(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.offset = source["offset"];
-	        this.pageSize = source["pageSize"];
-	        this.connectionID = source["connectionID"];
-	        this.schema = source["schema"];
-	        this.table = source["table"];
-	        this.filters = this.convertValues(source["filters"], PostgresPreviewFilter);
-	        this.sortColumn = source["sortColumn"];
-	        this.sortDirection = source["sortDirection"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class Preferences {
 	    version: number;
 	    sqlMode: string;
@@ -1072,6 +1012,67 @@ export namespace application {
 	
 	
 	
+	
+	export class TablePreviewFilter {
+	    column: string;
+	    op: string;
+	    value: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TablePreviewFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.column = source["column"];
+	        this.op = source["op"];
+	        this.value = source["value"];
+	    }
+	}
+	export class TablePreviewRequest {
+	    offset?: number;
+	    pageSize?: number;
+	    connectionID: string;
+	    schema: string;
+	    table: string;
+	    filters: TablePreviewFilter[];
+	    sortColumn: string;
+	    sortDirection: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TablePreviewRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.offset = source["offset"];
+	        this.pageSize = source["pageSize"];
+	        this.connectionID = source["connectionID"];
+	        this.schema = source["schema"];
+	        this.table = source["table"];
+	        this.filters = this.convertValues(source["filters"], TablePreviewFilter);
+	        this.sortColumn = source["sortColumn"];
+	        this.sortDirection = source["sortDirection"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 

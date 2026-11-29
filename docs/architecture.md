@@ -24,7 +24,7 @@ Verified TLS validates the server hostname and system trust chain, with no plain
 
 Ordinary primary-keyed tables can stage updates to supported text, integer, boolean, numeric, date, or UUID columns. PostgreSQL input casts are allowlisted and updates verify the stored representation before committing. PostgreSQL checks column privileges and generated status. Supported keys are native integer, text, varchar, UUID, and bytea. Tables with inheritance, partitions, or rewrite rules remain read-only. Go retains the preview relation OID and column definition for revalidation, resolves draft positions to captured primary keys, and checks original edited cells byte-for-byte while holding row locks. It applies the batch in one transaction, checks deferred constraints and stored values before commit, and retains drafts when commit cannot be confirmed. Filters, sorting, and page navigation are held while drafts are pending. Insert drafts distinguish omitted fields, explicit NULL, and supplied values. Delete drafts require a supported primary key and complete original values, and compare the retained values as part of the DELETE predicate. PostgreSQL applies mixed draft batches in one transaction.
 
-Explorer creation accepts bounded schema and table definitions and quotes identifiers and literal defaults in Go. The same renderer produces the reviewed and executed DDL. PostgreSQL enforces permissions. Versioned local preferences store default SQL execution mode and keyed PostgreSQL page size. Settings use atomic replacement and reject unsupported versions.
+Explorer creation accepts bounded schema and table definitions and quotes identifiers and literal defaults in Go. The same renderer produces the reviewed and executed DDL. PostgreSQL enforces permissions. Versioned local preferences store default SQL execution mode and keyed table page size. Settings use atomic replacement and reject unsupported versions.
 
 ## Named saved queries
 
@@ -69,3 +69,5 @@ Do not append LIMIT to arbitrary SQL. Stop scanning at caps, close rows promptly
 For table inspection, quote discovered identifiers with escaped backticks and bind user values. Prefer keyset pagination with primary/unique-key ordering. Without a suitable key, offer bounded inspection with an unstable-order warning; concurrent writes can change pages.
 
 References: [driver documentation](https://github.com/go-sql-driver/mysql) covers cancellation and parseTime; [Wails v2 layout](https://v2.wails.io/docs/gettingstarted/firstproject/) describes build inputs.
+
+MariaDB and MySQL use the same preview request and page bounds as PostgreSQL. The Go adapter validates column names against catalog metadata, quotes them, and binds filter values. Exact matching compares UTF-8 bytes. Contains lowercases both inputs and performs a literal substring comparison. Sorting uses native column values with NULLs last and a primary-key tie-breaker. Keyless objects support a bounded first page.

@@ -4,10 +4,10 @@ import type { application } from '../../wailsjs/go/models'
 
 const props = defineProps<{
   columns: application.Column[]
-  filters: application.PostgresPreviewFilter[]
+  filters: application.TablePreviewFilter[]
   busy: boolean
 }>()
-const emit = defineEmits<{ change: [filters: application.PostgresPreviewFilter[]] }>()
+const emit = defineEmits<{ change: [filters: application.TablePreviewFilter[]] }>()
 const column = ref('')
 const op = ref('contains')
 const value = ref('')

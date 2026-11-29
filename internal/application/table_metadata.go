@@ -70,7 +70,7 @@ func classifyTable(m *TableMetadata, kind string) {
 	}
 }
 
-func inspectTable(ctx context.Context, tx *sql.Tx, target inspectionTarget) (*QueryResult, error) {
+func inspectTable(ctx context.Context, tx *sql.Tx, target inspectionTarget, preview TablePreviewRequest) (*QueryResult, error) {
 	table := target.qualifiedName()
 	if err := lockTableDefinition(ctx, tx, table); err != nil {
 		return nil, err
@@ -92,24 +92,20 @@ func inspectTable(ctx context.Context, tx *sql.Tx, target inspectionTarget) (*Qu
 		if err := rows.Scan(&key); err != nil {
 			return nil, err
 		}
-		keys = append(keys, database.QuoteIdentifier(key))
+		keys = append(keys, key)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	text := "SELECT * FROM " + table
-	if len(keys) > 0 {
-		text += " ORDER BY " + strings.Join(keys, ",")
-	}
-	result, err := query(ctx, tx, text+" LIMIT 501")
+	statement, args, err := mysqlPreviewSQL(table, metadata.Columns, keys, preview)
 	if err != nil {
 		return nil, err
 	}
-	result.Table = metadata
-	result.Notice = "Table preview · first 500 rows."
-	if len(keys) == 0 {
-		result.Notice += " No primary key: order may change."
+	result, err := query(ctx, tx, statement, args...)
+	if err != nil {
+		return nil, err
 	}
+	finishTablePreview(result, metadata, preview, len(keys) != 0)
 	return result, nil
 }
 

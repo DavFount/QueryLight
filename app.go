@@ -71,8 +71,8 @@ func (a *App) StartExecution(req application.ExecutionRequest) application.Actio
 func (a *App) StartInspection(id, schema, table string) application.ActionReply {
 	return a.service.StartInspection(id, schema, table)
 }
-func (a *App) StartPostgresPreview(req application.PostgresPreviewRequest) application.ActionReply {
-	return a.service.StartPostgresPreview(req)
+func (a *App) StartTablePreview(req application.TablePreviewRequest) application.ActionReply {
+	return a.service.StartTablePreview(req)
 }
 func (a *App) GetOperation(id string) application.OperationView { return a.service.GetOperation(id) }
 func (a *App) CancelOperation(id string) application.ActionReply {

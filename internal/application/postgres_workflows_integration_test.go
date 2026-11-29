@@ -60,7 +60,7 @@ func TestLivePostgreSQLCreationAndTransactions(t *testing.T) {
 	finish(service.StartCreateObject(CreateObjectRequest{ConnectionID: id, Schema: "denied_" + uuid.NewString()}), "permission")
 	inspect := func(schema, table string, offset, size int) OperationView {
 		t.Helper()
-		return finish(service.StartPostgresPreview(PostgresPreviewRequest{ConnectionID: id, Schema: schema, Table: table, Offset: offset, PageSize: size}), "")
+		return finish(service.StartTablePreview(TablePreviewRequest{ConnectionID: id, Schema: schema, Table: table, Offset: offset, PageSize: size}), "")
 	}
 	preview := inspect(schema, table, 0, 0)
 	if !preview.Result.Table.InsertCandidate || !preview.Result.Table.DeleteCandidate {

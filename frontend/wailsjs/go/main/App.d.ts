@@ -72,9 +72,9 @@ export function StartExecution(arg1:application.ExecutionRequest):Promise<applic
 
 export function StartInspection(arg1:string,arg2:string,arg3:string):Promise<application.ActionReply>;
 
-export function StartPostgresPreview(arg1:application.PostgresPreviewRequest):Promise<application.ActionReply>;
-
 export function StartTableDrop(arg1:application.DropTableRequest):Promise<application.ActionReply>;
+
+export function StartTablePreview(arg1:application.TablePreviewRequest):Promise<application.ActionReply>;
 
 export function StartTableRename(arg1:application.RenameTableRequest):Promise<application.ActionReply>;
 

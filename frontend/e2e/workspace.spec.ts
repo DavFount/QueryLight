@@ -189,7 +189,27 @@ async function bridge(page: Page) {
         ;(window as any).__creation = request
         return start(rows(0))
       },
-      StartPostgresPreview: async (request: any) => {
+      StartTablePreview: async (request: any): Promise<{ id: string; error: null }> => {
+        if (!postgresConnections.has(request.connectionID)) {
+          const reply = await App.StartInspection(request.connectionID, request.schema, request.table)
+          const operation = operations.get(reply.id)
+          const result = operation.result
+          const offset = request.offset ?? 0
+          const size = request.pageSize || 500
+          let matches = request.table === 'grid_rows' ? rows(650).rows : result.rows
+          matches = matches.filter((row: any[]) => request.filters.every((filter: any) => {
+            const cell = row[result.columns.findIndex((column: any) => column.name === filter.column)]
+            if (filter.op === 'is_null') return cell.kind === 'null'
+            if (filter.op === 'is_not_null') return cell.kind !== 'null'
+            return cell.kind !== 'null' && (filter.op === 'equals' ? cell.value === filter.value :
+              cell.value.toLowerCase().includes(filter.value.toLowerCase()))
+          }))
+          if (request.sortDirection === 'desc') matches = [...matches].reverse()
+          result.rows = matches.slice(offset, offset + size)
+          result.truncated = matches.length > offset + size
+          result.nextOffset = result.truncated && result.table?.primaryKey.length ? offset + size : 0
+          return reply
+        }
         const editable = request.table === 'editable_samples'
         const result = rows(editable ? 2 : 650)
         if (editable) {
@@ -402,29 +422,33 @@ test('PostgreSQL uses a database-scoped workspace and read-only previews', async
   await expect(page.getByText('2 rows fetched')).toBeVisible()
 })
 
-test('PostgreSQL filters beyond the preview and sorts with a visible direction', async ({ page }) => {
-  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
-  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
-  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
-  const idHeader = page.getByRole('columnheader').filter({ has: page.getByRole('button', { name: /sort (on )?id/i }) })
-  await page.getByRole('button', { name: 'Sort id ascending', exact: true }).click()
-  await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
-  await page.getByRole('button', { name: 'Sort id descending', exact: true }).click()
-  await expect(idHeader).toHaveAttribute('aria-sort', 'descending')
-  await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Clear sort on id', exact: true }).click()
-  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+for (const fixture of ['PostgreSQL :15432', 'MariaDB :13306', 'MySQL :13307']) {
+  test(`filters, sorts, and paginates previews on ${fixture}`, async ({ page }) => {
+    await page.getByRole('button', { name: fixture, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+    const idHeader = page.getByRole('columnheader').filter({ has: page.getByRole('button', { name: /sort (on )?id/i }) })
+    await page.getByRole('button', { name: 'Sort id ascending', exact: true }).click()
+    await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
+    await page.getByRole('button', { name: 'Sort id descending', exact: true }).click()
+    await expect(idHeader).toHaveAttribute('aria-sort', 'descending')
+    await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Clear sort on id', exact: true }).click()
+    await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Filters', exact: true }).click()
-  await page.getByLabel('Filter column').selectOption('id')
-  await page.getByLabel('Filter match').selectOption('equals')
-  await page.getByLabel('Filter value').fill('650')
-  await page.getByRole('button', { name: 'Add filter', exact: true }).click()
-  await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
-  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Remove filter 1 on id' }).click()
-  await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
-})
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(page.getByRole('gridcell', { name: 'Synthetic row 501', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    await page.getByLabel('Filter column').selectOption('id')
+    await page.getByLabel('Filter match').selectOption('equals')
+    await page.getByLabel('Filter value').fill('650')
+    await page.getByRole('button', { name: 'Add filter', exact: true }).click()
+    await expect(page.getByRole('gridcell', { name: 'Synthetic row 650', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Previous', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Remove filter 1 on id' }).click()
+    await expect(page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true })).toBeVisible()
+  })
+}
 
 test('PostgreSQL drafts preserve the preview, survive conflict, and apply explicitly', async ({ page }) => {
   await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()

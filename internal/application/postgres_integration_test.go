@@ -84,45 +84,45 @@ func TestLivePostgreSQLWorkflow(t *testing.T) {
 	if len(grid.Rows) != MaxRows || !grid.Truncated || grid.Rows[499][0].Value != "500" {
 		t.Fatal("PostgreSQL table preview did not enforce the ordered row cap")
 	}
-	preview := func(req PostgresPreviewRequest) OperationView {
+	preview := func(req TablePreviewRequest) OperationView {
 		t.Helper()
 		req.ConnectionID = id
-		reply := s.StartPostgresPreview(req)
+		reply := s.StartTablePreview(req)
 		if reply.Error != nil {
 			t.Fatal(reply.Error)
 		}
 		defer s.ReleaseOperation(reply.ID)
 		return await(t, s, reply.ID)
 	}
-	filtered := preview(PostgresPreviewRequest{Schema: "public", Table: "grid_rows", Filters: []PostgresPreviewFilter{
+	filtered := preview(TablePreviewRequest{Schema: "public", Table: "grid_rows", Filters: []TablePreviewFilter{
 		{Column: "label", Op: "contains", Value: "sYNTHETIC row 65"},
 		{Column: "id", Op: "equals", Value: "650"},
 	}})
 	if filtered.Error != nil || len(filtered.Result.Rows) != 1 || filtered.Result.Rows[0][0].Value != "650" || filtered.Result.Truncated {
 		t.Fatalf("combined filters did not find the row beyond the preview cap: %+v", filtered.Error)
 	}
-	sorted := preview(PostgresPreviewRequest{Schema: "public", Table: "grid_rows", SortColumn: "id", SortDirection: "desc"})
+	sorted := preview(TablePreviewRequest{Schema: "public", Table: "grid_rows", SortColumn: "id", SortDirection: "desc"})
 	if sorted.Error != nil || len(sorted.Result.Rows) != MaxRows || sorted.Result.Rows[0][0].Value != "650" ||
 		sorted.Result.Rows[1][0].Value != "649" || sorted.Result.Rows[MaxRows-1][0].Value != "151" || !sorted.Result.Truncated {
 		t.Fatalf("native numeric sort was not applied before the cap: %+v", sorted.Error)
 	}
-	nulls := preview(PostgresPreviewRequest{Schema: "public", Table: "value_samples", Filters: []PostgresPreviewFilter{
+	nulls := preview(TablePreviewRequest{Schema: "public", Table: "value_samples", Filters: []TablePreviewFilter{
 		{Column: "nullable_text", Op: "is_null"}, {Column: "empty_text", Op: "equals", Value: ""},
 	}})
 	if nulls.Error != nil || len(nulls.Result.Rows) != 1 {
 		t.Fatalf("NULL and exact empty string filters did not stay distinct: %+v", nulls.Error)
 	}
-	noResults := preview(PostgresPreviewRequest{Schema: "public", Table: "grid_rows", Filters: []PostgresPreviewFilter{
+	noResults := preview(TablePreviewRequest{Schema: "public", Table: "grid_rows", Filters: []TablePreviewFilter{
 		{Column: "label", Op: "contains", Value: "%_"},
 	}})
 	if noResults.Error != nil || len(noResults.Result.Rows) != 0 || len(noResults.Result.Columns) == 0 {
 		t.Fatalf("contains used wildcards or lost empty-result columns: %+v", noResults.Error)
 	}
-	missing := preview(PostgresPreviewRequest{Schema: "public", Table: "grid_rows", SortColumn: "missing", SortDirection: "asc"})
+	missing := preview(TablePreviewRequest{Schema: "public", Table: "grid_rows", SortColumn: "missing", SortDirection: "asc"})
 	if missing.Error == nil || missing.Error.Code != "preview_column" {
 		t.Fatalf("unknown sort column was not rejected: %+v", missing.Error)
 	}
-	quoted := preview(PostgresPreviewRequest{Schema: "Odd Schema", Table: `odd"table`, Filters: []PostgresPreviewFilter{
+	quoted := preview(TablePreviewRequest{Schema: "Odd Schema", Table: `odd"table`, Filters: []TablePreviewFilter{
 		{Column: "label", Op: "equals", Value: "Second"},
 	}})
 	if quoted.Error != nil || len(quoted.Result.Rows) != 1 || quoted.Result.Rows[0][0].Value != "2" {

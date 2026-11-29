@@ -189,7 +189,8 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Implement permitted schema/table listing and refresh.
 - [x] Implement bounded table inspection with safe identifier quoting/value binding.
 - [x] Order first-page previews by primary key where present; label missing-primary-key ordering.
-- [x] Implement deterministic pagination for keyed PostgreSQL previews, including filtered and sorted queries. A live fixture verifies adjacent pages. Native acceptance is pending.
+- [x] Verify server-side preview filters, native sorting, and deterministic keyed pagination across PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11. Fixture and browser checks verify rows beyond the first page and adjacent page boundaries.
+- [x] Verify filtering, sorting, and keyed pagination in the packaged macOS app (user-confirmed, 2026-11-29). [Cross-engine browsing smoke test](testing-m1.md#cross-engine-table-browsing)
 - [x] Show loading, empty, failed, disconnected, and truncated states.
 
 ### M1C — editor and results

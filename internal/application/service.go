@@ -522,17 +522,17 @@ func (s *Service) StartExecution(req ExecutionRequest) ActionReply {
 	return ActionReply{ID: o.view.ID, HistoryError: historyError}
 }
 func (s *Service) StartInspection(id, schema, table string) ActionReply {
-	return s.startInspection(id, schema, table, PostgresPreviewRequest{})
+	return s.startInspection(id, schema, table, TablePreviewRequest{})
 }
 
-func (s *Service) StartPostgresPreview(req PostgresPreviewRequest) ActionReply {
+func (s *Service) StartTablePreview(req TablePreviewRequest) ActionReply {
 	if fail := req.validate(); fail != nil {
 		return ActionReply{Error: fail}
 	}
 	return s.startInspection(req.ConnectionID, req.Schema, req.Table, req)
 }
 
-func (s *Service) startInspection(id, schema, table string, preview PostgresPreviewRequest) ActionReply {
+func (s *Service) startInspection(id, schema, table string, preview TablePreviewRequest) ActionReply {
 	if schema == "" || table == "" || len(schema) > 256 || len(table) > 256 || strings.ContainsRune(schema, 0) || strings.ContainsRune(table, 0) {
 		return ActionReply{Error: failure("validation", "Choose a schema and table.")}
 	}
@@ -542,10 +542,7 @@ func (s *Service) startInspection(id, schema, table string, preview PostgresPrev
 		s.mu.Unlock()
 		return ActionReply{Error: failure("disconnected", "Connect again.")}
 	}
-	if c.info.Engine != enginePostgres && preview.hasOptions() {
-		s.mu.Unlock()
-		return ActionReply{Error: failure("validation", "This preview supports filters and sorting on PostgreSQL.")}
-	}
+
 	o, ctx, fail := s.register(c, "")
 	if o != nil {
 		o.inspection = &inspectionTarget{schema: schema, table: table}
@@ -565,7 +562,7 @@ func (s *Service) startInspection(id, schema, table string, preview PostgresPrev
 			tx, err = c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			if err == nil {
 				defer tx.Rollback()
-				result, err = inspectTable(ctx, tx, inspectionTarget{schema: schema, table: table})
+				result, err = inspectTable(ctx, tx, inspectionTarget{schema: schema, table: table}, preview)
 			}
 		}
 		if result != nil {
@@ -653,8 +650,8 @@ func (s *Service) ReleaseOperation(id string) ActionReply {
 	return ActionReply{}
 }
 
-func query(ctx context.Context, conn metadataReader, text string) (*QueryResult, error) {
-	rows, err := conn.QueryContext(ctx, text)
+func query(ctx context.Context, conn metadataReader, text string, args ...any) (*QueryResult, error) {
+	rows, err := conn.QueryContext(ctx, text, args...)
 	if err != nil {
 		return nil, err
 	}
