@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, r
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import AccessManager from './components/AccessManager.vue'
-import TableDesign from './components/TableDesign.vue'
+import TableStructure from './components/TableStructure.vue'
 import DropTable from './components/DropTable.vue'
 import RenameTable from './components/RenameTable.vue'
 import CreateObject from './components/CreateObject.vue'
@@ -44,6 +44,7 @@ interface Tab {
   schema: string
   table?: string
   tableType?: string
+  tableView?: 'data' | 'structure'
   editorID?: string
   transactionState?: string
   transactionNotice?: string
@@ -142,15 +143,12 @@ const addingRow = ref<Tab>()
 const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
 const renaming = ref<{ workspace: Workspace; tab: Tab }>()
 const accessWorkspace = ref<Workspace>()
-const designing = ref<{ workspace: Workspace; tab: Tab }>()
-function completeDesign() {
-  const target = designing.value
-  designing.value = undefined
-  if (target) {
-    target.tab.preview = undefined
-    target.tab.previousOffsets = undefined
-    void run(target.workspace, target.tab)
-  }
+function refreshAfterDesign(owner: Workspace, tab: Tab) {
+  tab.result = undefined
+  tab.inspectionReady = false
+  tab.preview = undefined
+  tab.previousOffsets = undefined
+  void run(owner, tab)
 }
 const dropping = ref<{ workspace: Workspace; tab: Tab }>()
 async function completeDrop() {
@@ -1297,18 +1295,20 @@ onBeforeUnmount(() => {
               />
             </div>
           </template>
-          <div v-else class="table-toolbar">
+          <div v-else class="table-view-switch" aria-label="Table view">
+            <button :aria-pressed="activeTab.tableView !== 'structure'" @click="activeTab.tableView = 'data'">Data</button>
+            <button :aria-pressed="activeTab.tableView === 'structure'" @click="activeTab.tableView = 'structure'">Structure</button>
+          </div>
+          <TableStructure v-if="activeTab.kind === 'table' && activeTab.tableView === 'structure' && activeTab.table"
+            :key="`${activeTab.id}-${activeTab.table}`" :connection-i-d="workspace.connection.id" :engine="workspace.connection.engine ?? 'mysql'"
+            :schema="activeTab.schema" :table="activeTab.table" :editable="activeTab.tableType === 'BASE TABLE'"
+            :blocked="activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
+            @changed="refreshAfterDesign(workspace, activeTab)" @rename="renaming = { workspace, tab: activeTab }"
+            @drop="dropping = { workspace, tab: activeTab }" />
+          <template v-else>
+          <div v-if="activeTab.kind === 'table'" class="table-toolbar">
             <strong>{{ activeTab.title }}</strong
             ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? ((activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
-            ><button v-if="activeTab.tableType === 'BASE TABLE'"
-              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
-              @click="designing = { workspace, tab: activeTab }">Edit table</button
-            ><button v-if="activeTab.tableType === 'BASE TABLE'"
-              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
-              @click="renaming = { workspace, tab: activeTab }">Rename table</button
-            ><button v-if="activeTab.tableType === 'BASE TABLE'"
-              :disabled="!activeTab.inspectionReady || activeTab.busy || disconnecting || Boolean(pendingDraftRows(activeTab))"
-              @click="dropping = { workspace, tab: activeTab }">Delete table</button
             ><button v-if="activeTab.result?.table?.insertCandidate" :disabled="!activeTab.inspectionReady || activeTab.busy || activeTab.error?.outcomeUnknown"
               @click="addingRow = activeTab">Add row</button
             ><button v-if="activeTab.result"
@@ -1401,6 +1401,7 @@ onBeforeUnmount(() => {
             <small>Apply or discard drafts before changing the preview.</small>
             <button class="primary" :disabled="!canApply(activeTab)" @click="applyDrafts(workspace, activeTab)">Apply Changes</button>
           </div>
+          </template>
         </template>
         <div v-else class="empty-state">
           <span class="empty-symbol">▦</span>
@@ -1431,8 +1432,6 @@ onBeforeUnmount(() => {
     />
     <AccessManager v-if="accessWorkspace" :connection-i-d="accessWorkspace.connection.id" :engine="accessWorkspace.connection.engine ?? 'mysql'"
       :database="accessWorkspace.connection.database" :schema="accessWorkspace.schema" @close="accessWorkspace = undefined" />
-    <TableDesign v-if="designing?.tab.result?.table && designing.tab.table" :connection-i-d="designing.workspace.connection.id" :engine="designing.workspace.connection.engine ?? 'mysql'"
-      :table="designing.tab.table" :schema="designing.tab.schema" :columns="designing.tab.result.table.columns" @close="designing = undefined" @applied="completeDesign" />
     <DropTable v-if="dropping?.tab.table" :connectionID="dropping.workspace.connection.id" :engine="dropping.workspace.connection.engine ?? 'mysql'" :schema="dropping.tab.schema" :table="dropping.tab.table"
       @close="dropping = undefined" @dropped="completeDrop" @uncertain="checkDropOutcome" />
     <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
@@ -1444,6 +1443,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.table-view-switch { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.table-view-switch [aria-pressed=true] { color: var(--accent); border-color: currentColor; }
 .preview-pagination, .transaction-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .create-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
 .sql-recovery { margin-top: 16px; }

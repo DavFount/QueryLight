@@ -68,7 +68,16 @@ async function bridge(page: Page) {
       SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
         ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
       ]),
-      ListColumnTypes: async () => ({ types: [], error: null }),
+      ListColumnTypes: async () => ({ types: [
+        {value:'text',label:'text',group:'Common',argument:''},
+        {value:'bigint',label:'bigint',group:'Numeric',argument:''},
+        {value:'varchar',label:'varchar',group:'Character',argument:'length'},
+      ], error: null }),
+      GetTableStructure: async () => ({
+        columns: [{ name: 'id', type: 'int', nullable: false, hasDefault: false }, { name: 'label', type: 'varchar(100)', nullable: true, hasDefault: false }],
+        constraints: [{ name: 'PRIMARY', kind: 'PRIMARY KEY', columns: 'id' }],
+        indexes: [{ name: 'PRIMARY', kind: 'Unique', columns: 'id' }], error: null,
+      }),
       PreviewTableDesign: async (request: any) => ({ sql: `ALTER TABLE ${request.table} ADD COLUMN ${request.column.name} ${request.column.type}`, error: null }),
       StartTableDesign: async () => start(rows(0)),
       AccountClientHost: async () => ({ host: '192.168.65.1', error: null }),
@@ -832,6 +841,7 @@ test('renames a table and explicitly updates matching saved SQL', async ({ page 
     { id: 'other', name: 'Other query', schema: 'querylight_test', mode: 'rows', sql: 'SELECT 1' },
   ])))
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Structure', exact: true }).click()
   await page.getByRole('button', { name: 'Rename table', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('New name').fill('renamed_grid')
@@ -855,6 +865,7 @@ test('reviews a table drop and requires the exact name before submitting', async
     { id: 'match', name: 'Fixture lookup', schema: 'querylight_test', mode: 'rows', sql: 'SELECT * FROM empty_table' },
   ])))
   await page.getByRole('button', { name: '▦ empty_table', exact: true }).click()
+  await page.getByRole('button', { name: 'Structure', exact: true }).click()
   await page.getByRole('button', { name: 'Delete table', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete table' })
   await expect(dialog).toContainText('DROP TABLE `querylight_test`.`empty_table`')
@@ -879,7 +890,7 @@ for (const fixture of ['MariaDB :13306', 'MySQL :13307']) {
     const create = page.getByRole('dialog', { name: 'Create table' })
     await create.getByLabel('Table name').fill('creation_smoke')
     await create.getByLabel('Name', { exact: true }).fill('id')
-    await create.getByLabel('Type', { exact: true }).fill('bigint')
+    await create.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bigint')
     await create.getByLabel('Primary key').check()
     await create.getByRole('combobox', { name: 'Default', exact: true }).selectOption('identity')
     await create.getByRole('button', { name: 'Review SQL' }).click()
@@ -917,14 +928,19 @@ test('manages an editor transaction, reviews a column change and redacts account
   await page.getByRole('button', { name: 'Rollback', exact: true }).click()
   await expect(page.getByText('No open transaction', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit table', exact: true }).click()
-  const table = page.getByRole('dialog', { name: 'Edit table' })
+  await page.getByRole('button', { name: 'Structure', exact: true }).click()
+  await page.getByRole('button', { name: 'Add column', exact: true }).click()
+  const table = page.getByRole('dialog', { name: 'Add column' })
   await table.getByLabel('New column name').fill('notes')
-  await table.getByLabel('Type', { exact: true }).fill('varchar(80)')
+  await table.getByRole('combobox', { name: 'Type', exact: true }).selectOption('varchar')
+  await table.getByLabel('Length', { exact: true }).fill('80')
   await table.getByRole('button', { name: 'Review SQL' }).click()
   await expect(table).toContainText('ALTER TABLE grid_rows ADD COLUMN notes varchar(80)')
   await table.getByRole('button', { name: 'Apply change' }).click()
   await expect(table).toHaveCount(0)
+  await expect(page.getByRole('table', { name: 'Keys and constraints' })).toContainText('PRIMARY KEY')
+  await page.getByRole('button', { name: 'Data', exact: true }).click()
+  await expect(page.getByRole('grid')).toBeVisible()
   await page.getByRole('button', { name: 'Permissions', exact: true }).click()
   const access = page.getByRole('dialog', { name: 'Permissions and accounts' })
   await expect(access.getByRole('textbox', { name: /Account host/ })).toHaveValue('192.168.65.1')

@@ -289,6 +289,8 @@ export namespace application {
 	export class ColumnTypeChoice {
 	    value: string;
 	    label: string;
+	    group: string;
+	    argument: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ColumnTypeChoice(source);
@@ -298,6 +300,8 @@ export namespace application {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.value = source["value"];
 	        this.label = source["label"];
+	        this.group = source["group"];
+	        this.argument = source["argument"];
 	    }
 	}
 	export class ColumnTypesReply {
@@ -1156,6 +1160,78 @@ export namespace application {
 		}
 	}
 	
+	export class StructureColumn {
+	    name: string;
+	    type: string;
+	    nullable: boolean;
+	    default: string;
+	    hasDefault: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new StructureColumn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.nullable = source["nullable"];
+	        this.default = source["default"];
+	        this.hasDefault = source["hasDefault"];
+	    }
+	}
+	export class StructureKey {
+	    name: string;
+	    kind: string;
+	    columns: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StructureKey(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.columns = source["columns"];
+	    }
+	}
+	export class StructureReply {
+	    columns: StructureColumn[];
+	    constraints: StructureKey[];
+	    indexes: StructureKey[];
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new StructureReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.columns = this.convertValues(source["columns"], StructureColumn);
+	        this.constraints = this.convertValues(source["constraints"], StructureKey);
+	        this.indexes = this.convertValues(source["indexes"], StructureKey);
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class TableDesignRequest {
 	    connectionID: string;
@@ -1165,6 +1241,12 @@ export namespace application {
 	    column: CreateColumn;
 	    existing: string;
 	    confirmation: string;
+	    columns: string[];
+	    referenceSchema: string;
+	    referenceTable: string;
+	    referenceColumn: string;
+	    comparison: string;
+	    checkValue: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new TableDesignRequest(source);
@@ -1179,6 +1261,12 @@ export namespace application {
 	        this.column = this.convertValues(source["column"], CreateColumn);
 	        this.existing = source["existing"];
 	        this.confirmation = source["confirmation"];
+	        this.columns = source["columns"];
+	        this.referenceSchema = source["referenceSchema"];
+	        this.referenceTable = source["referenceTable"];
+	        this.referenceColumn = source["referenceColumn"];
+	        this.comparison = source["comparison"];
+	        this.checkValue = source["checkValue"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -85,7 +85,7 @@ func renderObjectSQL(engine string, req CreateObjectRequest, columnOnly bool) Cr
 			}
 			definition += " DEFAULT NULL"
 		case "identity":
-			if column.Type != "integer" && column.Type != "bigint" {
+			if column.Type != "integer" && column.Type != "bigint" && column.Type != "smallint" && !(engine != enginePostgres && mysqlInsertType(strings.TrimSuffix(column.Type, " unsigned")) == "integer") {
 				return invalid("Identity requires an integer or bigint column.")
 			}
 			if engine == enginePostgres {
@@ -135,6 +135,16 @@ func validCreateType(engine, typ string) bool {
 	if len(typ) > 4096 || !utf8.ValidString(typ) {
 		return false
 	}
+	if engine != enginePostgres && strings.HasSuffix(typ, " unsigned") {
+		base := strings.TrimSuffix(typ, " unsigned")
+		family, _, _ := strings.Cut(base, "(")
+		switch family {
+		case "tinyint", "smallint", "mediumint", "int", "integer", "bigint", "decimal", "numeric", "float", "double", "real":
+			return validCreateType(engine, base)
+		default:
+			return false
+		}
+	}
 	if engine != enginePostgres && enumCreateType.MatchString(typ) {
 		return true
 	}
@@ -146,7 +156,7 @@ func validCreateType(engine, typ string) bool {
 			return true
 		case "time", "timestamp":
 			return parts[3] == ""
-		case "datetime", "binary", "varbinary":
+		case "datetime", "binary", "varbinary", "vector", "tinyint", "smallint", "mediumint", "int", "integer", "bigint":
 			return engine != enginePostgres && parts[3] == ""
 		}
 	}
@@ -154,9 +164,11 @@ func validCreateType(engine, typ string) bool {
 	switch typ {
 	case "text", "integer", "bigint", "boolean", "numeric", "date", "real", "timestamp", "time", "json", "smallint":
 		return true
-	case "uuid", "timestamp with time zone", "bytea", "jsonb", "money", "interval", "inet", "cidr", "macaddr", "xml", "serial", "bigserial", "smallserial", "double precision":
+	case "uuid":
+		return true
+	case "timestamp with time zone", "bytea", "jsonb", "money", "interval", "inet", "cidr", "macaddr", "xml", "serial", "bigserial", "smallserial", "double precision":
 		return engine == enginePostgres
-	case "datetime", "blob", "double", "float", "tinyint", "mediumint", "tinytext", "mediumtext", "longtext", "tinyblob", "mediumblob", "longblob", "year", "geometry", "point", "linestring", "polygon", "multipoint", "multilinestring", "multipolygon", "geometrycollection":
+	case "int", "inet4", "inet6", "xmltype", "vector", "datetime", "blob", "double", "float", "tinyint", "mediumint", "tinytext", "mediumtext", "longtext", "tinyblob", "mediumblob", "longblob", "year", "geometry", "point", "linestring", "polygon", "multipoint", "multilinestring", "multipolygon", "geometrycollection":
 		return engine != enginePostgres
 	default:
 		return false

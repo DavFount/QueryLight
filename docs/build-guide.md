@@ -262,7 +262,8 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify native table creation (user-confirmed, 2026-11-29).
 - [x] Verify transactional row insertion, typed edits, and conflict-checked deletion on all three live fixtures.
 - [x] Verify native cross-engine row editing, including Add row, server defaults, NULL, empty text, and queued row deletion (user-confirmed, 2026-11-29). [Native test steps](testing-m1.md#cross-engine-row-editing)
-- [ ] Add table definition editing across PostgreSQL, MariaDB, and MySQL with engine-specific SQL review.
+- [x] Add a Structure view across PostgreSQL, MariaDB, and MySQL with column, index, key, and constraint metadata and reviewed contextual changes.
+- [x] Verify the Structure view, type dropdown, and foreign-key creation after correcting incompatible column types (user-confirmed on macOS, 2026-11-29). [Native Structure checks](testing-m1.md#table-structure)
 - [ ] Support all server-valid column types in each engine’s creation and editing forms.
 - [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 

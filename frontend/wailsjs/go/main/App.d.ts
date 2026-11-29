@@ -32,6 +32,8 @@ export function GetOperation(arg1:string):Promise<application.OperationView>;
 
 export function GetPreferences():Promise<application.PreferencesReply>;
 
+export function GetTableStructure(arg1:string,arg2:string,arg3:string):Promise<application.StructureReply>;
+
 export function ImportProfile():Promise<application.ProfileReply>;
 
 export function ListColumnTypes(arg1:string):Promise<application.ColumnTypesReply>;

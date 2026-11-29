@@ -74,6 +74,48 @@ func TestLiveManagement(t *testing.T) {
 			op(service.StartTableDesign(edit))
 			edit.Action, edit.Existing, edit.Column.Name = "index", "renamed_note", name+"_idx"
 			op(service.StartTableDesign(edit))
+			edit.Action, edit.Columns, edit.Column.Name = "index", []string{"renamed_note", "id"}, name+"_composite"
+			op(service.StartTableDesign(edit))
+			edit.Action, edit.Columns, edit.Column.Name = "check", []string{"id"}, name+"_check"
+			edit.Comparison, edit.CheckValue = ">=", "0"
+			op(service.StartTableDesign(edit))
+			childName := name + "_child"
+			child := qualifiedTableName(fixture.engine, fixture.schema, childName)
+			childType := "integer"
+			if fixture.engine != enginePostgres {
+				childType = "text"
+			}
+			exec("CREATE TABLE " + child + " (id " + childType + ")")
+			defer exec("DROP TABLE " + child)
+			foreign := TableDesignRequest{ConnectionID: id, Schema: fixture.schema, Table: childName, Action: "foreign", Columns: []string{"id"},
+				Column: CreateColumn{Name: name + "_fk"}, ReferenceSchema: fixture.schema, ReferenceTable: name, ReferenceColumn: "id"}
+			if fixture.engine != enginePostgres {
+				denied := service.PreviewTableDesign(foreign)
+				if denied.Error == nil || denied.Error.Code != "foreign_key_type" {
+					t.Fatalf("expected type mismatch, got %+v", denied.Error)
+				}
+				op(service.StartTableDesign(TableDesignRequest{ConnectionID: id, Schema: fixture.schema, Table: childName, Action: "type", Existing: "id", Column: CreateColumn{Type: "integer"}}))
+			}
+			op(service.StartTableDesign(foreign))
+
+			structure := service.GetTableStructure(id, fixture.schema, name)
+			if structure.Error != nil || len(structure.Columns) != 2 || len(structure.Constraints) < 2 || len(structure.Indexes) < 3 {
+				t.Fatalf("unexpected table structure: %+v", structure)
+			}
+			if structure.Columns[1].Name != "renamed_note" || !strings.Contains(structure.Columns[1].Type, "80") {
+				t.Fatalf("unexpected live column: %+v", structure.Columns[1])
+			}
+			childStructure := service.GetTableStructure(id, fixture.schema, childName)
+			foundForeign := false
+			for _, key := range childStructure.Constraints {
+				if key.Kind == "FOREIGN KEY" && key.Columns == "id" {
+					foundForeign = true
+				}
+			}
+			if childStructure.Error != nil || !foundForeign {
+				t.Fatalf("foreign key missing from structure: %+v", childStructure)
+			}
+
 			editor := service.OpenEditor(id, fixture.schema)
 			if editor.Error != nil {
 				t.Fatal(editor.Error)

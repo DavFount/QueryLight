@@ -83,9 +83,9 @@ async function create() {
         <fieldset v-for="(column, index) in columns" :key="keys[index]">
           <legend>Column {{ index + 1 }}</legend>
           <label>Name <input v-model="column.name" required /></label>
-          <ColumnTypePicker v-model="column.type" :list-i-d="`create-type-${keys[index]}`" :connection-i-d="connectionID" :engine="engine" />
+          <ColumnTypePicker v-model="column.type" :connection-i-d="connectionID" />
           <label><input v-model="column.primaryKey" type="checkbox" /> Primary key</label>
-          <label><input v-model="column.nullable" :disabled="column.primaryKey" type="checkbox" /> Allow NULL</label>
+          <label><input :checked="column.nullable && !column.primaryKey" @change="column.nullable = ($event.target as HTMLInputElement).checked" :disabled="column.primaryKey" type="checkbox" /> Allow NULL</label>
           <label>Default <select v-model="column.defaultMode">
             <option value="none">None</option><option value="null">NULL</option>
             <option value="value">Literal value</option><option value="identity">{{ postgres ? 'Identity' : 'Auto increment' }}</option>

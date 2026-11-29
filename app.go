@@ -144,3 +144,7 @@ func (a *App) CheckAccess(req application.AccessRequest) application.AccessCheck
 func (a *App) AccountClientHost(connectionID string) application.AccountClientHostReply {
 	return a.service.AccountClientHost(connectionID)
 }
+
+func (a *App) GetTableStructure(connectionID, schema, table string) application.StructureReply {
+	return a.service.GetTableStructure(connectionID, schema, table)
+}

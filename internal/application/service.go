@@ -97,6 +97,15 @@ func safeError(err error) *Failure {
 	var me *mysql.MySQLError
 	if errors.As(err, &me) {
 		switch me.Number {
+		case 1005:
+			if strings.Contains(me.Message, "errno: 150") {
+				return failure("foreign_key", "The server could not create the foreign key. Check that the referenced column is keyed and both column definitions are compatible.")
+			}
+			return failure("database", "The database could not change the table definition (1005). Check for existing constraints with the same name.")
+		case 1452:
+			return failure("foreign_key_rows", "At least one child row has no matching referenced value.")
+		case 3780:
+			return failure("foreign_key_type", "The foreign-key columns have incompatible types. Check integer size and signedness, or character set and collation.")
 		case 1045:
 			return failure("authentication", "Authentication failed. Check the username, password, and account host.")
 		case 1044, 1142:

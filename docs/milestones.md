@@ -54,7 +54,7 @@ The explorer and table-tab workflows below are implemented. Automated PostgreSQL
 
 ## Table management across supported engines
 
-The first Edit table form supports adding, renaming, and dropping columns, changing supported types and nullability, changing defaults, and adding single-column indexes and keys. The shared type picker accepts supported built-in declarations and reads accessible PostgreSQL catalog types. Complete version-specific MariaDB and MySQL type coverage, composite/foreign-key constraints, index removal, and editing columns with advanced attributes remain open.
+Each table tab has Data and Structure views. Structure shows columns, defaults, keys, constraints, and indexes. Contextual forms support adding, changing, and dropping columns, composite primary keys and indexes, single-column foreign keys, and numeric checks. The shared Type dropdown uses the PostgreSQL catalog and version-aware MariaDB/MySQL type families, with fields for relevant parameters. Composite foreign keys, constraint removal, and editing columns with advanced attributes remain open. [Native Structure test](testing-m1.md#table-structure)
 
 Table rename uses reviewed DDL and refreshes the explorer and open table tab. After a rename, Querylight offers saved queries on the current connection that mention the previous name for individual review and editing. [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
 

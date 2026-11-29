@@ -208,7 +208,7 @@ Use the disposable Compose fixtures. The fixture application's role may create t
 ## Cross-engine table rename and saved SQL review
 
 1. Connect to a disposable PostgreSQL, MariaDB, or MySQL fixture. Create a test table with a unique name and at least one row. Save a named query that selects from it, and save an unrelated query on the same connection.
-2. Open the test table and choose **Rename table**. Enter a fresh name, choose **Review SQL**, and confirm it identifies the original table and new name. Choose **Rename table** to apply.
+2. Open the test table, switch to **Structure**, and choose **Rename table**. Enter a fresh name, choose **Review SQL**, and confirm it identifies the original table and new name. Choose **Rename table** to apply.
 3. In **Review saved queries**, open the matching saved query and update its table reference. Choose **Save SQL**. Confirm the unrelated query is absent from the review.
 4. Choose **Done**. Confirm the explorer and table tab show the new name and the row is intact. Open the edited query from **Saved queries** and run it manually.
 5. Repeat on the other two engines.
@@ -217,7 +217,7 @@ Use the disposable Compose fixtures. The fixture application's role may create t
 
 Use a disposable fixture. Table deletion permanently removes the table and its data.
 
-1. Open a disposable table with at least one row and save a named query that references it. Open **Delete table** and verify the reviewed SQL identifies the intended schema and table, and the saved query appears as a possible reference.
+1. Open a disposable table with at least one row and save a named query that references it. Open **Structure**, choose **Delete table**, and verify the reviewed SQL identifies the intended schema and table, and the saved query appears as a possible reference.
 2. Type an incorrect name and verify **Delete table** stays disabled. Cancel and refresh the preview to verify the table still exists.
 3. Reopen the dialog, type the exact name, and confirm. Verify the table tab closes and the explorer no longer lists the table. Verify the saved query remains available for editing.
 4. Repeat on PostgreSQL, MariaDB, and MySQL. For a dependency check, use a disposable parent table referenced by a child table’s foreign key. Verify the app reports the dependency and the parent remains.
@@ -250,5 +250,14 @@ Use a disposable fixture. Table deletion permanently removes the table and its d
 
 1. On MariaDB and MySQL, open a SQL tab in the disposable `querylight_test` database. Create a fresh test table with an integer primary key and switch to Statement mode. Choose **Begin**, insert a row, and choose **Rollback**. Verify the row is absent. Repeat with **Commit** and verify it persists. Open a second tab and verify it has its own transaction state.
 2. Begin a new transaction on either MySQL-family fixture, insert another row, and execute `ALTER TABLE your_test_table ADD COLUMN ddl_test integer;` in the same SQL tab. Verify Querylight reports that the transaction ended, disables Rollback, and the row is still present.
-3. On each engine, open a disposable table and choose **Edit table**. Add a nullable `varchar(40)` column, rename it, widen it to `varchar(80)`, and add an index. Review the generated SQL before each change and verify the grid refreshes. Try a PostgreSQL catalog type from the shared Create/Edit picker. For a destructive column drop, verify the dialog requires the exact column name.
+3. On each engine, open a disposable table and choose **Structure**. Add a nullable `varchar(40)` column, rename it, widen it to `varchar(80)`, and add an index. Review the generated SQL before each change and verify the grid refreshes. Try a PostgreSQL catalog type from the shared Create/Edit picker. For a destructive column drop, verify the dialog requires the exact column name.
 4. Connect as the disposable Compose administrator and open **Permissions**. Create a fresh fixture login. For MariaDB and MySQL, use the account host reported by the database for your current connection. Review the SQL and verify the password is redacted. Use **Grant permissions** and check both `SELECT` and `INSERT` for a test table. Verify the preview contains one statement with both privileges. Apply, reopen **Permissions**, and use **Check current access** to verify both entries. Sign in as the new login using the same server address and port and read the test table. On PostgreSQL, grant schema `USAGE` before this sign-in check. Select **Revoke permissions**, check both boxes, review, and apply. Verify both grants are gone.
+
+## Table Structure
+
+1. Open a disposable table and switch from **Data** to **Structure**. Verify the column names, types, nullability, defaults, and existing primary key. Switch back to **Data** and confirm the row grid returns.
+2. In **Structure**, choose **Add column**, open the **Type** dropdown, and select a nullable integer column named `quantity`. Verify parameterized types show the relevant controls. Review and apply the change. Use the row’s **Edit** menu to rename it. Verify both Structure and Data show the updated name.
+3. Choose **Add index** and select two columns in the intended order. Verify the new index appears in **Indexes**. On a table without a key, use **Set primary key** and verify the result in **Keys and constraints**.
+4. Add a numeric check from the Structure form and verify it appears under **Keys and constraints**. Use **Add foreign key** on a disposable child table to reference a compatible key on its parent. Confirm both definitions appear in Structure. Repeat on each engine.
+
+On MariaDB and MySQL, first try referencing an integer primary key from a disposable TEXT column and verify the review identifies the incompatible types. Change the child column to the matching integer type and signedness, then retry. Existing child values must reference valid parent rows.
