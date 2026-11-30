@@ -18,8 +18,12 @@ The user reports the following workflows passed in the Windows desktop app:
 | Permissions | Pass |
 | Creating Accounts | Pass |
 | PostgreSQL CSV import into mock user/posts tables | Pass (user-confirmed, 2026-11-30) |
+| PostgreSQL queued-post conflict, retained draft, discard and refresh | Pass (user-confirmed, 2026-11-30) |
+| PostgreSQL transaction rollback and cross-session isolation | Pass (user-confirmed, 2026-11-30) |
+| PostgreSQL explicit commit and cross-session visibility | Pass (user-confirmed, 2026-11-30) |
+| PostgreSQL failed-transaction feedback and rollback recovery | Pass (user-confirmed, 2026-11-30) |
 
-This is user-reported native acceptance, separate from automated checks. The report does not specify engine-by-engine coverage or individual subcases. Keep remaining checks open for Apply Changes/conflicts, transactions, CSV rollback, recovery and settings persistence, profile import/export and Credential Manager details, and the styled application-close flow.
+This is user-reported native acceptance, separate from automated checks. The original seven workflow passes did not specify engine coverage; the subsequent CSV/conflict/transaction tests above explicitly cover PostgreSQL on Windows. Keep remaining checks open for successful table Apply/NULL/insert/delete subcases, other-engine native conflicts/transactions and implicit commits, CSV rollback, recovery and settings persistence, profile import/export and Credential Manager details, and the styled application-close flow.
 
 Additional TLS evidence (2026-11-30): the production ops-dashboard PostgreSQL Test Connection passed with system-trusted certificate and hostname verification, resolving the saved credential inside Go. It retained no session and ran only authentication, ping, and version discovery. The user subsequently enabled verified TLS on the saved connection and confirmed a native desktop connection. No production write tests ran, and no production connection settings or certificates were added to the repository. This completes the named PostgreSQL trusted-certificate connection check, not all-engine TLS acceptance.
 

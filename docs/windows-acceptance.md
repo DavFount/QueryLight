@@ -75,6 +75,8 @@ Refresh the explorer, open that table, and confirm three rows. Leave existing us
 
 ## B. Draft updates, NULL, inserts/deletes, and conflict
 
+Windows PostgreSQL conflict path passed (user-confirmed, 2026-11-30): a queued post-body edit conflicts with a committed competing SQL update; Review retains the draft; discard/refresh reveals the server change. This does not check off every NULL/insert/delete or successful table-apply subcase below.
+
 1. Change row one's note from NULL to empty text. Queue draft. Expect `(empty)` and one pending row; a separate Rows-mode `SELECT note FROM ql_acceptance_20261130 WHERE label='one';` must still return NULL. Review must distinguish original NULL from empty text.
 2. Apply Changes. Expect counts to clear and refresh to show empty text. Draft NULL again and use Ctrl+S; verify the server returns NULL. SQL Run and table Apply remain distinct.
 3. Add a row with label `added`, leave quantity omitted for its server default, and leave note omitted. Review and Apply. Verify generated id, quantity 0 and note `server`. Identity sequence gaps are valid after failed/rolled-back work.
@@ -89,6 +91,8 @@ UPDATE ql_acceptance_20261130 SET note='outside-change' WHERE label='three';
 7. Leave a draft on one table, switch tabs/connections, and return. Only the active table's Apply path may submit changes. Refresh/close/disconnect must ask before discarding.
 
 ## C. Transactions and failure recovery
+
+Windows PostgreSQL rollback, cross-session isolation, explicit commit visibility, and failed-transaction recovery passed (user-confirmed, 2026-11-30). The MariaDB/MySQL implicit-DDL-commit check remains separate.
 
 1. In one SQL tab select Statement mode and click Begin. Run the following, then Rollback:
 

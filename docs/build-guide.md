@@ -270,6 +270,11 @@ Checked items have existing evidence from setup or explicit product approval. Un
 
 ### Windows desktop acceptance — user report, 2026-11-30
 
+- [x] PostgreSQL queued post edit detects a competing SQL update, retains the draft, and supports discard/refresh (user-confirmed).
+- [x] PostgreSQL rollback removes an uncommitted insert; a separate editor cannot see it before commit (user-confirmed).
+- [x] PostgreSQL confirmed commit makes the insert visible in a separate editor (user-confirmed).
+- [x] PostgreSQL division-by-zero marks the open transaction failed, disables Commit, and recovers after Rollback (user-confirmed).
+
 - [x] Expand automated acceptance coverage: real three-engine disconnect/shutdown rollback, repeated CSV rollback/import, settings reload, per-engine transaction error controls, CSV failure/unknown outcomes, clipboard failure, and disconnect without replay. All 43 Edge/model checks and the local live suite passed (2026-11-30). Exact native cases remain in the [runbook](windows-acceptance.md).
 - [x] Verify Windows Credential Manager create/read/replace/delete through a fresh synthetic entry, with automatic cleanup (opt-in nativeacceptance test, 2026-11-30). This does not substitute for the full GUI/profile restart workflow.
 
