@@ -18,6 +18,8 @@ Saved connections slice (2026-11-27): use macOS Keychain and Windows Credential 
 
 Transactional apply slice (2026-11-27): use the retained Go inspection as the source of original keys and edited values. Lock and revalidate the InnoDB table, check edited cells exactly, update the batch and verify stored values before commit. Preserve drafts and require inspection after an unconfirmed commit. Keep insert/delete and manual transactions in later slices.
 
+Application close (2026-10-15): replace the native question dialog with the app-styled Vue confirmation. Go vetoes close until the current opaque request is explicitly confirmed, then exits through Wails shutdown. Keep working is the default; Escape cancels; repeated requests do not stack dialogs. Native window lifecycle acceptance remains distinct from browser mocks.
+
 Local drafting slice (2026-10-15): enable bounded text/NULL drafts only on structurally eligible keyed InnoDB previews. Keep Apply disabled until Go-owned transactional application and conflict handling are implemented. Preserve immutable preview values and original keys; guard destructive navigation. Native close conservatively prompts for all open connections to cover frontend-only drafts without sending their contents to Go.
 
 Adopted for the first implementation: go-sql-driver/mysql v1.9.3, CodeMirror 6 with MySQL syntax, and TanStack Vue Virtual (rows and columns). Live driver tests pass on both fixture engines; trusted-certificate TLS remains unvalidated. Operations use bounded polling initially. The application service owns the initial registry and metadata logic; dedicated packages can be extracted when needed. Rows/Statement execution mode is explicit and never causes automatic SQL replay.

@@ -9,10 +9,11 @@ import (
 
 // App struct
 type App struct {
-	service  *application.Service
-	profiles *application.ProfileStore
-	recovery *application.RecoveryStore
-	ctx      context.Context
+	service    *application.Service
+	profiles   *application.ProfileStore
+	recovery   *application.RecoveryStore
+	ctx        context.Context
+	closeGuard closeGuard
 }
 
 // NewApp creates a new App application struct
@@ -30,25 +31,23 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) { a.service.Shutdown() }
 func (a *App) beforeClose(ctx context.Context) bool {
-	if a.service == nil || !a.service.HasOpenWork() {
-		return false
+	block, token := a.closeGuard.request(a.service != nil && a.service.HasOpenWork())
+	if token != "" {
+		runtime.EventsEmit(ctx, "querylight:close-requested", token)
 	}
-	choice, err := runtime.MessageDialog(ctx, closeDialogOptions())
-	return preventClose(choice, err)
+	return block
 }
 
-func closeDialogOptions() runtime.MessageDialogOptions {
-	// Wails' Windows QuestionDialog uses native Yes/No buttons and returns
-	// those canonical strings; custom button captions are ignored there.
-	return runtime.MessageDialogOptions{
-		Type: runtime.QuestionDialog, Title: "Close Querylight?",
-		Message: "Close Querylight and discard local table drafts? SQL recovery keeps the last saved copies when enabled. Closing cancels running work and closes database sessions. A running SQL write may already have executed. Choose Yes to close or No to keep working.",
-		Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No",
-	}
+func (a *App) CancelApplicationClose(token string) {
+	a.closeGuard.dismiss(token)
 }
 
-func preventClose(choice string, err error) bool {
-	return err != nil || choice != "Yes"
+func (a *App) ConfirmApplicationClose(token string) application.ActionReply {
+	if !a.closeGuard.approve(token) {
+		return application.ActionReply{Error: &application.Failure{Code: "expired", Message: "This close request expired. Close the window again to confirm."}}
+	}
+	runtime.Quit(a.ctx)
+	return application.ActionReply{}
 }
 func (a *App) Connect(c application.ConnectionConfig) application.ConnectionReply {
 	return a.service.Connect(c, false)

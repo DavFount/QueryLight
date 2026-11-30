@@ -93,7 +93,7 @@ async function bridge(page: Page) {
         ;(window as any).__csvImport = request
         return start({ ...rows(0), affectedRows: '2' })
       },
-      ReleaseCSVSource: async () => {},
+      ReleaseCSVSource: async () => { (window as any).__csvReleases = ((window as any).__csvReleases ?? 0) + 1 },
       PreviewTableDrop: async (request: any) => ({
         sql: `DROP TABLE \`${request.schema}\`.\`${request.table}\``, error: null,
       }),
@@ -133,6 +133,7 @@ async function bridge(page: Page) {
         return { ...state, error: null }
       },
       CheckpointSQL: async (_epoch: string, draft: any) => {
+        if ((window as any).__failCheckpoint) return { error: { code: 'storage', message: 'Recovery checkpoint failed.' } }
         const state = recovery()
         state.drafts = state.drafts.filter((item: any) => item.id !== draft.id)
         if (draft.sql.trim()) state.drafts.push(draft)
@@ -167,6 +168,15 @@ async function bridge(page: Page) {
         return { profile, error: null }
       },
       ConnectSaved: async (id: string) => ({ connection: connection(profiles.get(id).connection), error: null }),
+      CancelApplicationClose: async (token: string) => {
+        ;(window as any).__cancelledClose = token
+      },
+      ConfirmApplicationClose: async (token: string) => {
+        if ((window as any).__failClose) return { error: { code: 'bridge', message: 'Close confirmation unavailable.' } }
+        ;(window as any).__recoveryAtClose = recovery()
+        ;(window as any).__confirmedClose = token
+        return { error: null }
+      },
       TestConnection: async (cfg: any) => ({ connection: connection(cfg), error: null }),
       Connect: async (cfg: any) =>
         cfg.password === 'bad'
@@ -372,6 +382,10 @@ async function bridge(page: Page) {
     }
     ;(window as any).go = { main: { App } }
     ;(window as any).runtime = {
+      EventsOnMultiple: (name: string, callback: (...args: any[]) => void) => {
+        if (name === 'querylight:close-requested') (window as any).__requestClose = callback
+        return () => { delete (window as any).__requestClose }
+      },
       ClipboardSetText: async (value: string) => {
         ;(window as any).__copied = value
         return true
@@ -595,6 +609,56 @@ test('save a profile, export it, and import a password-free copy', async ({ page
   await expect(page.getByRole('tab', { name: /SQL 1/ })).toBeVisible()
 })
 
+test('styled application close defaults to keep working, handles Escape and confirms once', async ({ page }) => {
+  await connect(page)
+  const closeDialog = page.getByRole('dialog', { name: 'Close Querylight?', exact: true })
+  await page.evaluate(() => (window as any).__requestClose('close-1'))
+  await expect(closeDialog).toContainText('Close Querylight?')
+  await expect(page.getByRole('button', { name: 'Keep working' })).toBeFocused()
+  await page.screenshot({ path: 'test-results/close-confirmation.png', fullPage: true })
+  await page.evaluate(() => (window as any).__requestClose('close-1'))
+  await expect(closeDialog).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(closeDialog).toHaveCount(0)
+  expect(await page.evaluate(() => (window as any).__cancelledClose)).toBe('close-1')
+  await expect(page.getByRole('textbox', { name: 'SQL statement' })).toContainText('value_samples')
+  await page.evaluate(() => (window as any).__requestClose('close-2'))
+  await page.getByRole('button', { name: 'Keep working' }).click()
+  await expect(closeDialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close SQL 1', exact: true }).click()
+  await page.evaluate(() => (window as any).__requestClose('close-over-tab-dialog'))
+  await expect(closeDialog).toContainText('Close Querylight?')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Close SQL 1?', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Keep working' }).click()
+  await page.evaluate(() => { (window as any).__failClose = true; (window as any).__requestClose('close-3') })
+  await page.getByRole('button', { name: 'Discard and close' }).click()
+  await expect(closeDialog).toContainText('Close confirmation unavailable.')
+  await expect(page.getByRole('button', { name: 'Keep working' })).toBeEnabled()
+  await page.evaluate(() => { (window as any).__failClose = false })
+  await page.getByRole('button', { name: 'Discard and close' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__confirmedClose)).toBe('close-3')
+  await expect(page.getByRole('button', { name: 'Closing…' })).toBeDisabled()
+})
+
+test('application close flushes SQL recovery and remains open when checkpoint fails', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'SQL settings', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Recover unfinished SQL tabs' }).check()
+  await page.evaluate(() => { (window as any).__failCheckpoint = true })
+  await page.getByRole('textbox', { name: 'SQL statement' }).fill("SELECT 'latest recovery text';")
+  await page.evaluate(() => (window as any).__requestClose('close-with-recovery'))
+  const dialog = page.getByRole('dialog', { name: 'Close Querylight?', exact: true })
+  await expect(dialog).toContainText('saved for recovery')
+  await dialog.getByRole('button', { name: 'Discard and close' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Recovery checkpoint failed.')
+  expect(await page.evaluate(() => (window as any).__confirmedClose)).toBeUndefined()
+  await page.evaluate(() => { (window as any).__failCheckpoint = false })
+  await dialog.getByRole('button', { name: 'Discard and close' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__confirmedClose)).toBe('close-with-recovery')
+  expect(await page.evaluate(() => (window as any).__recoveryAtClose.drafts[0].sql)).toBe("SELECT 'latest recovery text';")
+})
+
 test('local drafts retain changes across tabs, review and guard refresh without SQL execution', async ({ page }) => {
   await connect(page)
   await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
@@ -642,6 +706,10 @@ test('applies the active table by button and shortcut, preserving drafts on fail
     await page.getByRole('button', { name: 'Queue draft' }).click()
   }
   await draft('Synthetic row 1', 'Applied draft')
+  await page.evaluate(() => (window as any).__requestClose('close-before-apply'))
+  await page.keyboard.press('ControlOrMeta+s')
+  expect(await page.evaluate(() => (window as any).__applies ?? 0)).toBe(0)
+  await page.getByRole('dialog', { name: 'Close Querylight?', exact: true }).getByRole('button', { name: 'Keep working' }).click()
   const apply = page.getByRole('button', { name: 'Apply Changes', exact: true })
   await page.getByRole('tab', { name: /SQL 1/ }).click()
   await page.keyboard.press('Control+s')
@@ -978,6 +1046,10 @@ test('previews, maps and explicitly imports a CSV file', async ({ page }) => {
   await expect(dialog.getByRole('table', { name: 'CSV preview' })).toContainText('one')
   await expect(dialog.getByRole('combobox', { name: 'Map CSV column 1' })).toHaveValue('label')
   await dialog.getByRole('combobox', { name: 'Empty field rule for CSV column 1' }).selectOption('null')
+  await page.evaluate(() => (window as any).__requestClose('close-over-csv'))
+  await page.getByRole('dialog', { name: 'Close Querylight?', exact: true }).getByRole('button', { name: 'Keep working' }).click()
+  await expect(dialog.getByRole('combobox', { name: 'Empty field rule for CSV column 1' })).toHaveValue('null')
+  expect(await page.evaluate(() => (window as any).__csvReleases ?? 0)).toBe(0)
   await dialog.getByRole('button', { name: 'Review import' }).click()
   await expect(dialog.getByRole('heading', { name: 'Insert 2 rows' })).toBeVisible()
   expect(await page.evaluate(() => (window as any).__csvImport)).toBeUndefined()

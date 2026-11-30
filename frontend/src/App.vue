@@ -9,6 +9,7 @@ import DropTable from './components/DropTable.vue'
 import RenameTable from './components/RenameTable.vue'
 import CreateObject from './components/CreateObject.vue'
 import InsertRow from './components/InsertRow.vue'
+import { EventsOn } from '../wailsjs/runtime/runtime'
 import DraftReview from './components/DraftReview.vue'
 import QueryHistory from './components/QueryHistory.vue'
 import TablePreviewFilters from './components/TablePreviewFilters.vue'
@@ -133,6 +134,28 @@ const openingTab = ref(false)
 const disconnecting = ref(false)
 const confirm = ref<{ title: string; body: string; acceptLabel?: string; destructive?: boolean; action: () => void }>()
 const reviewing = ref<Tab>()
+const closeToken = ref('')
+const closing = ref(false)
+const closeError = ref('')
+let stopCloseListener: (() => void) | undefined
+async function keepWorking() {
+  if (closing.value) return
+  const token = closeToken.value
+  try {
+    await db.CancelApplicationClose(token)
+    if (closeToken.value === token) closeToken.value = ''
+  } catch (error) { closeError.value = message(error) }
+}
+async function closeApplication() {
+  if (closing.value || !closeToken.value) return
+  closing.value = true
+  closeError.value = ''
+  try {
+    await Promise.all(workspaces.flatMap((w) => w.tabs.map((tab) => checkpoint(w, tab))))
+    checked(await db.ConfirmApplicationClose(closeToken.value))
+  }
+  catch (error) { closeError.value = message(error); closing.value = false }
+}
 function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: string, isNull: boolean) {
   if (!tab.result || !tab.inspectionReady || tab.busy || tab.error?.outcomeUnknown) return
   try {
@@ -912,13 +935,21 @@ function acceptConfirm() {
 function keydown(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
-    if (!event.repeat && !event.isComposing && !confirm.value && !reviewing.value &&
+    if (!closeToken.value && !closing.value && !event.repeat && !event.isComposing && !confirm.value && !reviewing.value &&
         !manager.value && workspace.value && activeTab.value)
       void applyDrafts(workspace.value, activeTab.value)
   }
 }
 onMounted(() => {
   window.addEventListener('keydown', keydown)
+  if ((window as unknown as { runtime?: unknown }).runtime) {
+    stopCloseListener = EventsOn('querylight:close-requested', (token: string) => {
+      if (closing.value || closeToken.value === token) return
+      closeToken.value = token
+      closeError.value = ''
+    })
+  }
+
   void loadProfiles()
   if (bridgeAvailable) { void recovery.load(); void syncPreferences() }
 })
@@ -927,6 +958,7 @@ watch(manager, (show) => {
 })
 onBeforeUnmount(() => {
   alive = false
+  stopCloseListener?.()
   window.removeEventListener('keydown', keydown)
   for (const timer of recoveryTimers.values()) clearTimeout(timer)
 })
@@ -1458,6 +1490,11 @@ onBeforeUnmount(() => {
       @close="importing = undefined" @imported="completeCSVImport" @uncertain="checkCSVOutcome" />
     <InsertRow v-if="addingRow?.result?.table" :table="addingRow.result.table" @close="addingRow = undefined" @queue="queueInsert" />
     <DraftReview v-if="reviewing?.result" :drafts="reviewing.drafts" :inserts="reviewing.inserts" :deletes="reviewing.deletes" :result="reviewing.result" @close="reviewing = undefined" />
+    <ConfirmDialog v-if="closeToken" title="Close Querylight?"
+      :body="recoveryEpoch
+        ? 'Closing discards table drafts and cancels running work. Edited SQL is saved for recovery before exiting. Open transactions are closed; a running write may already have executed.'
+        : 'Closing discards in-memory SQL text and table drafts, cancels running work, and closes sessions and open transactions. A running write may already have executed.'"
+      accept-label="Discard and close" :busy="closing" :error="closeError" @cancel="keepWorking" @accept="closeApplication" />
   </div>
 </template>
 

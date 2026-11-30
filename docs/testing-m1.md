@@ -43,16 +43,16 @@ Repeat on both local presets. These steps do not apply drafts to the database.
 - [ ] Open grid_rows, select the first label cell, click Edit local draft, enter multiline/Unicode text, then Queue draft. Expect a changed-cell dot/highlight, one pending row, and one changed cell.
 - [ ] Edit the same cell again: counts stay at one. Restore `Synthetic row 1`: the draft disappears. Review Changes shows original and draft values without modifying the server.
 - [ ] Open value_samples and edit nullable_text from NULL to empty text by unchecking NULL and leaving Draft value empty. Queue draft; confirm it displays `(empty)`. Edit it back to NULL; the draft disappears. A nonnullable text column must disable NULL.
-- [ ] Primary keys, numbers, temporal/JSON/binary/generated and unavailable values cannot be drafted. Keyless tables and SQL results remain read-only. large_cells must not offer editing its unavailable payload.
+- [ ] Primary keys, generated/unsupported and unavailable values remain read-only; supported typed edits vary by engine (see the newer engine-specific tests below). Keyless tables and SQL results remain read-only. large_cells must not offer editing its unavailable payload.
 - [ ] Queue a draft, switch SQL/table tabs, switch connections, and change explorer database. Return to the original table tab; its queued draft remains. Inspector input must be queued before switching.
 - [ ] Try Refresh, Close table, and Disconnect with a queued draft. Keep working preserves it. Explicitly confirm discard/refresh and verify only that tab’s drafts are removed.
 - [ ] Before applying, use a separate SQL tab to verify that `SELECT label FROM querylight_test.grid_rows WHERE id=1;` still returns `Synthetic row 1` while its table draft is present.
 - [ ] Select the table tab and click Apply Changes. Verify that success clears the drafts and refreshes the table with the stored text. Repeat with Ctrl+S on Windows or Cmd+S on macOS. Changing the active tab must leave its neighbor’s drafts intact.
 - [ ] Change a drafted cell directly using a separate SQL tab against the disposable fixture. Apply from the table tab and verify that it reports a conflict and preserves the drafts.
-- [ ] Close all SQL tabs while retaining a table draft, then close the native window. In the Windows Yes/No dialog, No preserves the draft and Yes exits without requiring disconnect. No must be the default selection. Open connections conservatively prompt even with no drafts.
+- [ ] Close all SQL tabs while retaining a table draft, then close the window. Expect a Querylight-styled dialog with Keep working focused. Keep working or Escape preserves the draft; Discard and close exits without requiring disconnect. Open connections conservatively prompt even with no drafts. Repeated X clicks must not stack confirmations.
 - [ ] Discard Changes asks for confirmation, restores fetched values, and clears counts. Restart does not recover drafts; nothing is persisted.
 
-Limits: 256 KiB UTF-8 per draft cell, 256 changed cells, 1 MiB serialized drafts per tab. Validation errors retain inspector input. This slice supports text/NULL updates only; no insert/delete/key editing, transactional apply, permission validation, conflict checking, or SQL preview exists yet.
+Limits: 256 KiB UTF-8 per draft cell, 256 changed cells, 1 MiB serialized drafts per tab. Validation errors retain inspector input. These initial text-draft steps are supplemented by the newer transactional apply, typed editing, insert/delete, and engine-specific sections below; the implementation now supports transactional batches on eligible tables across all three engines.
 
 Local-draft verification (2026-10-15): frontend typecheck/build, Go unit tests/vet, live regression on MariaDB 11.4.12-MariaDB-ubu2404 and MySQL 8.4.11, twelve Playwright tests, and Windows Wails packaging passed. Three draft-model tests cover coalescing/original retention, NULL/empty, unsupported values, key availability, Unicode and bounds. The new Edge workflow test covers local changes, tab retention, review/discard, refresh/close/disconnect guards, disabled Apply, and Ctrl+S making no StartExecution calls. Browser screenshot inspected at 1280×820. Live Go tests validate the backend, not frontend draft interactions; the manual steps above remain pending, including unchanged server values and native close behavior.
 
@@ -60,6 +60,21 @@ Native-close bug reported and fixed (2026-10-15): Windows showed Yes/No, but the
 
 
 Transactional apply verification (2026-11-27): frontend build, Go tests and vet, 13 Chrome browser checks with a mocked bridge, and the arm64 macOS Wails build passed. Live tests on MariaDB 11.4.12-MariaDB-ubu2404 and MySQL 8.4.11 cover NULL versus empty text, composite keys with boundary unsigned BIGINT and binary values, concurrent case-only edits, schema drift, rollback on constraint failure, and rejection of text normalization. A fault injected at the driver boundary after each engine committed verifies uncertainty reporting and duplicate-apply prevention. The user confirmed a native macOS smoke test of applying a text draft on the local MariaDB fixture. macOS screenshots also confirm the conflict banner and retained draft in Review Changes after a competing update. Native Apply Changes on Windows remains open.
+
+Superseding styled-close implementation (2026-10-15): the native dialog above has been replaced by the in-app Keep working / Discard and close confirmation. Frontend build, Go tests/vet, thirteen Playwright tests, Windows packaging, and diff checks passed. Go checks cover current/repeated/cancelled/stale confirmations and approved quit; Edge mocks cover safe focus, Escape, errors, duplicate events, and restoration of an underlying tab-close dialog. Screenshot inspected at 1280×820. Database integration was not repeated for this close-handshake-only change. Actual native X → Vue event → Go confirmation → shutdown cleanup, including a running query and table-only drafts, remains pending desktop acceptance.
+
+## Upstream and styled-close reconciliation (2026-11-30)
+
+Resolve the older styled-close stash against upstream a1edd80, retaining desktop history/saved-query storage, profiles, recovery, PostgreSQL and cross-engine operations, Structure view, and CSV import. Keep both upstream feature regressions and the close-handshake regressions. Regenerate Wails bindings rather than editing them. Source and index conflict markers are removed; no commit is made automatically.
+
+Manual acceptance pending:
+
+- [ ] With table drafts queued, click X. Press Ctrl/Cmd+S while the close confirmation is open: nothing applies. Keep working/Escape preserves drafts and resumes the previous dialog.
+- [ ] Select a CSV, change mappings, then click X and Keep working. The file/mappings remain and import can continue. Repeat with a table creation form and insert/delete Review Changes.
+- [ ] Enable SQL recovery, edit SQL, and immediately close. Discard and close must checkpoint the latest text before exit. Restart, reconnect, and restore that exact SQL without execution. Recovery-disabled close must disclose that SQL will be discarded.
+- [ ] Keep working remains focused by default. Repeated X clicks do not stack close confirmations. Discard and close exits without requiring disconnect, including table-only workspaces and running SQL; cancellation must not claim rollback.
+
+Verification on this Windows machine: frontend typecheck/build, Go tests/vet, all 34 Edge/model tests, Windows Wails 2.16.0 packaging, and working/index diff checks passed. The close regressions verify recovery flush before confirmation, checkpoint failure retaining the window, Ctrl/Cmd+S not applying behind confirmation, and CSV mapping/source retention after cancelling close. An initial browser run was interrupted by development file changes; the stable full rerun passed. The packaged output is build/bin/querylight.exe. Docker Desktop's Linux-engine pipe was absent, so live integration was not rerun. Historical October/November engine and macOS results elsewhere remain evidence for their original builds, not a native acceptance claim for this merged Windows build. The manual checks above remain pending.
 
 ## SQL editor
 
@@ -100,7 +115,7 @@ DELETE FROM querylight_manual_test WHERE id = 2;
 - [ ] Window icon, minimize/restore, and clipboard work in WebView2.
 - [ ] Closing a SQL tab asks before discarding text; Keep working preserves it.
 - [ ] Disconnect asks before discarding tabs and cancels owned work.
-- [ ] Closing the application with SQL tabs/running work prompts; No leaves it open, Yes exits. Windows native question dialogs use Yes/No rather than custom captions.
+- [ ] Closing the application with SQL tabs/running work shows the styled confirmation; Keep working leaves it open, Discard and close exits. If Review Changes or a tab-close confirmation was open, cancelling application close restores it. Try with a running SLEEP query as well; exit must cancel owned work without claiming rollback.
 - [ ] Restart shows a clean connection manager without persisted credentials/text.
 
 Record engine, screen scaling/window size, SQL used, expected/actual behavior, and any error message when reporting a failure. Avoid including real credentials.

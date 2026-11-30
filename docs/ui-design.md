@@ -31,6 +31,8 @@ Use the approved mint Q/light identity with restrained accents, clear typography
 
 The sidebar is the SQL explorer: searchable schemas, tables, and views. Opening a table creates a data tab, with Structure discoverable within it later. SQL editor tabs place Run/Cancel above the editor and results below in a resizable pane. SQL text execution uses Ctrl+Enter; Ctrl+S never executes arbitrary editor SQL. Define editor file-save behavior separately when saved SQL files exist.
 
+Application close uses the same styled confirmation as other destructive actions, with Keep working focused by default and an explicit Discard and close button. Escape keeps working. It covers all in-memory SQL/drafts and running work across connections, including table-only workspaces; confirming flushes enabled SQL recovery before Go cleanup. The text distinguishes recoverable SQL from discarded table drafts. Recovery errors keep the window open. Repeated X clicks do not stack close dialogs. Existing review/navigation/import/management dialogs remain mounted underneath and resume intact if close is cancelled. Apply shortcuts are blocked during confirmation. No tray behavior is introduced.
+
 ## Queued data edits
 
 Foundation implemented 2026-10-15: table previews carry bounded Go-owned engine, primary-key membership, and column metadata (type, nullability, generated status). Primary-key membership is reported in column ordinal order, not index order. Metadata is descriptive and must never serve as write authorization.

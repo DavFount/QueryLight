@@ -233,6 +233,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Add opt-in recovery for unsaved SQL. Go tests cover bounded checkpoints and deletion. Browser tests cover opt-in, restart, restore without execution, and discard.
 - [x] Verify the packaged macOS app lists a recovered draft after restart and restores it without execution after reconnecting to the MySQL fixture (user screenshots, 2026-11-27).
 - [x] Verify that turning recovery off clears saved copies across a native macOS restart (user-confirmed, 2026-11-27).
+- [x] Replace native Yes/No close confirmation with a styled in-app dialog and Go-owned confirmation handshake; model/browser checks cover cancellation, safe focus, repeated requests, stale tokens, and errors. Real window lifecycle acceptance remains pending.
 - [ ] Verify no passwords or default SQL logging in settings/logs/history.
 
 ### PostgreSQL foundation

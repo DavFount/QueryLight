@@ -1,31 +1,38 @@
 package main
 
-import (
-	"errors"
-	"testing"
+import "testing"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-)
-
-func TestNativeCloseDialog(t *testing.T) {
-	options := closeDialogOptions()
-	if options.Type != runtime.QuestionDialog || options.DefaultButton != "No" || options.CancelButton != "No" || len(options.Buttons) != 2 || options.Buttons[0] != "Yes" || options.Buttons[1] != "No" {
-		t.Fatalf("close dialog must use native Yes/No with safe defaults: %+v", options)
+func TestStyledCloseGuard(t *testing.T) {
+	var guard closeGuard
+	if block, token := guard.request(false); block || token != "" {
+		t.Fatal("empty app should close immediately")
 	}
-	for _, tc := range []struct {
-		choice  string
-		err     error
-		prevent bool
-	}{
-		{"Yes", nil, false},
-		{"No", nil, true},
-		{"", nil, true},
-		{"Cancel", nil, true},
-		{"Close Querylight", nil, true},
-		{"Yes", errors.New("dialog failed"), true},
-	} {
-		if got := preventClose(tc.choice, tc.err); got != tc.prevent {
-			t.Errorf("choice %q error %v: prevent close = %v, want %v", tc.choice, tc.err, got, tc.prevent)
-		}
+	block, first := guard.request(true)
+	if !block || first == "" {
+		t.Fatal("work requires confirmation")
+	}
+	if _, repeat := guard.request(true); repeat != first {
+		t.Fatal("repeated close should reuse pending request")
+	}
+	if guard.approve("wrong") || guard.approve("") {
+		t.Fatal("unrequested confirmation accepted")
+	}
+	guard.dismiss(first)
+	if guard.approve(first) {
+		t.Fatal("cancelled confirmation accepted")
+	}
+	_, second := guard.request(true)
+	if first == second {
+		t.Fatal("cancel must invalidate prior request")
+	}
+	guard.dismiss(first)
+	if !guard.approve(second) {
+		t.Fatal("current explicit confirmation rejected")
+	}
+	if guard.approve(second) {
+		t.Fatal("confirmation reused")
+	}
+	if block, token := guard.request(true); block || token != "" {
+		t.Fatal("confirmed quit must bypass second prompt")
 	}
 }

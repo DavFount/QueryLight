@@ -6,6 +6,10 @@ export function AccountClientHost(arg1) {
   return window['go']['main']['App']['AccountClientHost'](arg1);
 }
 
+export function CancelApplicationClose(arg1) {
+  return window['go']['main']['App']['CancelApplicationClose'](arg1);
+}
+
 export function CancelOperation(arg1) {
   return window['go']['main']['App']['CancelOperation'](arg1);
 }
@@ -28,6 +32,10 @@ export function ClearHistory(arg1) {
 
 export function CloseEditor(arg1) {
   return window['go']['main']['App']['CloseEditor'](arg1);
+}
+
+export function ConfirmApplicationClose(arg1) {
+  return window['go']['main']['App']['ConfirmApplicationClose'](arg1);
 }
 
 export function Connect(arg1) {

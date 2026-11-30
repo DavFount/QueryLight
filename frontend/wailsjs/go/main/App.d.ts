@@ -4,6 +4,8 @@ import {application} from '../models';
 
 export function AccountClientHost(arg1:string):Promise<application.AccountClientHostReply>;
 
+export function CancelApplicationClose(arg1:string):Promise<void>;
+
 export function CancelOperation(arg1:string):Promise<application.ActionReply>;
 
 export function CheckAccess(arg1:application.AccessRequest):Promise<application.AccessCheckReply>;
@@ -15,6 +17,8 @@ export function ChooseCSVImport(arg1:string):Promise<application.CSVSourceReply>
 export function ClearHistory(arg1:string):Promise<application.HistoryReply>;
 
 export function CloseEditor(arg1:string):Promise<application.ActionReply>;
+
+export function ConfirmApplicationClose(arg1:string):Promise<application.ActionReply>;
 
 export function Connect(arg1:application.ConnectionConfig):Promise<application.ConnectionReply>;
 
