@@ -23,6 +23,8 @@ export namespace application {
 	    allowed: boolean;
 	    direct: boolean;
 	    error?: Failure;
+	    owner: string;
+	    ownerAccess: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AccessCheckReply(source);
@@ -33,6 +35,114 @@ export namespace application {
 	        this.granted = source["granted"];
 	        this.allowed = source["allowed"];
 	        this.direct = source["direct"];
+	        this.error = this.convertValues(source["error"], Failure);
+	        this.owner = source["owner"];
+	        this.ownerAccess = source["ownerAccess"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AccessMembership {
+	    name: string;
+	    host: string;
+	    admin: boolean;
+	    inherit: boolean;
+	    setRole: boolean;
+	    default: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessMembership(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.admin = source["admin"];
+	        this.inherit = source["inherit"];
+	        this.setRole = source["setRole"];
+	        this.default = source["default"];
+	    }
+	}
+	export class AccessMembershipsReply {
+	    memberships: AccessMembership[];
+	    truncated: boolean;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessMembershipsReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.memberships = this.convertValues(source["memberships"], AccessMembership);
+	        this.truncated = source["truncated"];
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AccessPrincipal {
+	    name: string;
+	    host: string;
+	    kind: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessPrincipal(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.kind = source["kind"];
+	    }
+	}
+	export class AccessPrincipalsReply {
+	    principals: AccessPrincipal[];
+	    truncated: boolean;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessPrincipalsReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.principals = this.convertValues(source["principals"], AccessPrincipal);
+	        this.truncated = source["truncated"];
 	        this.error = this.convertValues(source["error"], Failure);
 	    }
 	
@@ -65,6 +175,9 @@ export namespace application {
 	    privilege: string;
 	    privileges: string[];
 	    password: string;
+	    roleKind: string;
+	    grantedRole: string;
+	    grantedHost: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AccessRequest(source);
@@ -82,6 +195,9 @@ export namespace application {
 	        this.privilege = source["privilege"];
 	        this.privileges = source["privileges"];
 	        this.password = source["password"];
+	        this.roleKind = source["roleKind"];
+	        this.grantedRole = source["grantedRole"];
+	        this.grantedHost = source["grantedHost"];
 	    }
 	}
 	export class AccountClientHostReply {
@@ -1384,6 +1500,7 @@ export namespace application {
 	    }
 	}
 	export class StructureReply {
+	    owner: string;
 	    columns: StructureColumn[];
 	    constraints: StructureKey[];
 	    indexes: StructureKey[];
@@ -1395,6 +1512,7 @@ export namespace application {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.owner = source["owner"];
 	        this.columns = this.convertValues(source["columns"], StructureColumn);
 	        this.constraints = this.convertValues(source["constraints"], StructureKey);
 	        this.indexes = this.convertValues(source["indexes"], StructureKey);

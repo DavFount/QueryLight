@@ -80,3 +80,13 @@ M1 delivers the connection manager, workspace shell, explorer, read-only table g
 - [ ] Keep manual SQL execution and explicit transaction commit distinct from draft application.
 
 Database creation dialogs separate labeled Connection/Server details from an amber Required permission note. Review shows the exact confirmation name beside the input; errors appear in a bordered alert above actions. A confirmed duplicate disables creation and offers Choose another name, preserving the proposed name while clearing confirmation for a fresh review.
+
+## Permissions and accounts
+
+Use three workflow buttons: Object access, Role membership, and Create account. Always show the connection, server, engine and current database. Object access presents numbered Who / Where / Changes sections, plain-language privilege descriptions, pending selection counts, and an explicit read-only Check current access. Keep the selected privileges distinct from server-reported privileges: checking access must never select grants automatically. Changing identity/target clears old results and selections; late reads cannot overwrite the new target.
+
+An optional expandable account finder shows at most 100 names/hosts and never password fields. Catalog failures explain that lookup is unavailable and leave manual entry usable. MariaDB distinguishes login accounts from hostless group roles. MySQL identifies every account/role by both name and host and avoids guessing whether a locked account is a role. Explain client host versus server address and wildcard hosts.
+
+PostgreSQL checks show the object owner and whether the selected role currently has ownership rights, without promising every DDL prerequisite. Explain schema USAGE, sequence permissions, database CREATE versus server CREATEDB, and why SELECT/UPDATE do not authorize table rename. MariaDB/MySQL status says visible direct grants, never complete effective access. Revoking direct access may leave inherited/PUBLIC/other grants intact.
+
+Role membership shows direct assignments and admin status; PostgreSQL also shows inheritance and SET ROLE options. MariaDB/MySQL show default-role status and offer separate reviewed default/clear-default actions, explicitly warning that this replaces the selection for future sign-ins. Assignment never silently activates a role or changes an existing editor session. Keep title/actions visible while long content scrolls. After a successful change, remain in the manager with feedback and empty password input so the next grant can be configured. SQL review carries server and recipient context, freezes the request, redacts passwords, and requires Apply change. Uncertain outcomes block Apply/Back and require inspection rather than replay.

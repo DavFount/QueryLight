@@ -70,6 +70,14 @@ export function ExportProfile(arg1) {
   return window['go']['main']['App']['ExportProfile'](arg1);
 }
 
+export function FindAccessPrincipals(arg1, arg2) {
+  return window['go']['main']['App']['FindAccessPrincipals'](arg1, arg2);
+}
+
+export function GetAccessMemberships(arg1) {
+  return window['go']['main']['App']['GetAccessMemberships'](arg1);
+}
+
 export function GetOperation(arg1) {
   return window['go']['main']['App']['GetOperation'](arg1);
 }

@@ -149,6 +149,12 @@ func (a *App) ListColumnTypes(connectionID string) application.ColumnTypesReply 
 func (a *App) CheckAccess(req application.AccessRequest) application.AccessCheckReply {
 	return a.service.CheckAccess(req)
 }
+func (a *App) FindAccessPrincipals(connectionID, search string) application.AccessPrincipalsReply {
+	return a.service.FindAccessPrincipals(connectionID, search)
+}
+func (a *App) GetAccessMemberships(req application.AccessRequest) application.AccessMembershipsReply {
+	return a.service.GetAccessMemberships(req)
+}
 
 func (a *App) AccountClientHost(connectionID string) application.AccountClientHostReply {
 	return a.service.AccountClientHost(connectionID)

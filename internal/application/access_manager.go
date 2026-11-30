@@ -2,13 +2,17 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 type AccessRequest struct {
 	literalDatabaseGrants bool
+	mariaDB               bool
 	ConnectionID          string   `json:"connectionID"`
 	Action                string   `json:"action"`
 	Role                  string   `json:"role"`
@@ -19,6 +23,9 @@ type AccessRequest struct {
 	Privilege             string   `json:"privilege"`
 	Privileges            []string `json:"privileges"`
 	Password              string   `json:"password"`
+	RoleKind              string   `json:"roleKind"`
+	GrantedRole           string   `json:"grantedRole"`
+	GrantedHost           string   `json:"grantedHost"`
 }
 
 func accessSQL(engine string, req AccessRequest, review bool) CreatePreview {
@@ -30,14 +37,68 @@ func accessSQL(engine string, req AccessRequest, review bool) CreatePreview {
 		return len(value) <= limit && strings.TrimSpace(value) != "" && utf8.ValidString(value) && !strings.ContainsAny(value, "\x00\\")
 	}
 	literal := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
-	if postgres && !validTableNames(engine, req.Role) || !postgres && (!literalOK(req.Role, 128) || !literalOK(req.Host, 255)) {
+	if req.RoleKind != "" && req.RoleKind != "login" && req.RoleKind != "group" {
+		return invalid("Choose a login account or group role.")
+	}
+	if postgres && !validTableNames(engine, req.Role) || !postgres && (!literalOK(req.Role, 128) || !(req.mariaDB && req.RoleKind == "group") && !literalOK(req.Host, 255)) {
 		return invalid("Enter a valid role or account name and host.")
 	}
 	account := quoteTableIdentifier(engine, req.Role)
 	if !postgres {
 		account = literal(req.Role) + "@" + literal(req.Host)
+		if req.mariaDB && req.RoleKind == "group" {
+			account = quoteTableIdentifier(engine, req.Role)
+		}
+	}
+	if req.Action == "create_role" {
+		if req.RoleKind != "group" {
+			return invalid("Choose group role for role creation.")
+		}
+		if postgres {
+			return CreatePreview{SQL: "CREATE ROLE " + account + " NOLOGIN"}
+		}
+		return CreatePreview{SQL: "CREATE ROLE " + account}
+	}
+	if req.Action == "grant_role" || req.Action == "revoke_role" || req.Action == "default_role" || req.Action == "clear_default_role" {
+		if req.Action == "clear_default_role" {
+			if postgres || req.RoleKind == "group" {
+				return invalid("Default roles apply to MariaDB/MySQL login accounts.")
+			}
+			separator := " TO "
+			if req.mariaDB {
+				separator = " FOR "
+			}
+			return CreatePreview{SQL: "SET DEFAULT ROLE NONE" + separator + account}
+		}
+		if postgres && !validTableNames(engine, req.GrantedRole) || !postgres && (!literalOK(req.GrantedRole, 128) || !req.mariaDB && !literalOK(req.GrantedHost, 255)) {
+			return invalid("Enter a valid group role and its host where required.")
+		}
+		group := quoteTableIdentifier(engine, req.GrantedRole)
+		if !postgres && !req.mariaDB {
+			group = literal(req.GrantedRole) + "@" + literal(req.GrantedHost)
+		}
+		if req.Role == req.GrantedRole && (postgres || req.mariaDB && req.RoleKind == "group" || !req.mariaDB && req.Host == req.GrantedHost) {
+			return invalid("A role cannot be assigned to itself.")
+		}
+		if req.Action == "default_role" {
+			if postgres || req.RoleKind == "group" {
+				return invalid("Default roles apply to MariaDB/MySQL login accounts.")
+			}
+			separator := " TO "
+			if req.mariaDB {
+				separator = " FOR "
+			}
+			return CreatePreview{SQL: "SET DEFAULT ROLE " + group + separator + account}
+		}
+		if req.Action == "revoke_role" {
+			return CreatePreview{SQL: "REVOKE " + group + " FROM " + account}
+		}
+		return CreatePreview{SQL: "GRANT " + group + " TO " + account}
 	}
 	if req.Action == "create" {
+		if req.RoleKind == "group" {
+			return invalid("Group roles do not use login passwords.")
+		}
 		password := req.Password
 		if !review && !literalOK(password, 1024) {
 			return invalid("Enter a password without backslashes or NUL characters.")
@@ -129,8 +190,9 @@ func escapeDatabaseGrantPattern(schema string) string {
 }
 
 func accessGrantMode(c *connection, req AccessRequest) (AccessRequest, *Failure) {
+	req.mariaDB = strings.Contains(strings.ToLower(c.info.Version), "mariadb")
 	if c.info.Engine == enginePostgres || strings.Contains(strings.ToLower(c.info.Version), "mariadb") ||
-		req.Action == "create" || !strings.ContainsAny(req.Schema, "_%") {
+		(req.Action != "grant" && req.Action != "revoke") || req.Scope != "database" || !strings.ContainsAny(req.Schema, "_%") {
 		return req, nil
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
@@ -174,15 +236,45 @@ func (s *Service) StartAccess(req AccessRequest) ActionReply {
 	if fail != nil {
 		return ActionReply{Error: fail}
 	}
-	return s.startTableDDL(req.ConnectionID, func(engine string) CreatePreview { return accessSQL(engine, req, false) },
-		"Account or permission updated.", "access_unknown", "The server outcome could not be confirmed. Check the account before retrying.")
+	s.mu.Lock()
+	if s.connections[req.ConnectionID] != c {
+		s.mu.Unlock()
+		return ActionReply{Error: failure("disconnected", "Connect again.")}
+	}
+	statement := accessSQL(c.info.Engine, req, false)
+	if statement.Error != nil {
+		s.mu.Unlock()
+		return ActionReply{Error: statement.Error}
+	}
+	op, ctx, fail := s.register(c, "")
+	s.mu.Unlock()
+	if fail != nil {
+		return ActionReply{Error: fail}
+	}
+	go func() {
+		conn, err := c.db.Conn(ctx)
+		if err == nil {
+			defer discardConnection(conn)
+			// Execute once, outside editor transactions. sql.DB.Exec would retry
+			// driver.ErrBadConn and can obscure an uncertain permission change.
+			_, err = conn.ExecContext(ctx, statement.SQL)
+			var mysqlError *mysql.MySQLError
+			if err != nil && !postgresErrorKeepsSession(err) && !errors.As(err, &mysqlError) {
+				err = &applyFailure{&Failure{Code: "access_unknown", Message: "The server outcome could not be confirmed. Inspect the account and its access before another explicit attempt. The request was not retried.", OutcomeUnknown: true}}
+			}
+		}
+		s.finish(op, nil, &QueryResult{Notice: "Account or permission updated."}, err, ctx)
+	}()
+	return ActionReply{ID: op.view.ID}
 }
 
 type AccessCheckReply struct {
-	Granted []string `json:"granted"`
-	Allowed bool     `json:"allowed"`
-	Direct  bool     `json:"direct"`
-	Error   *Failure `json:"error"`
+	Granted     []string `json:"granted"`
+	Allowed     bool     `json:"allowed"`
+	Direct      bool     `json:"direct"`
+	Error       *Failure `json:"error"`
+	Owner       string   `json:"owner"`
+	OwnerAccess bool     `json:"ownerAccess"`
 }
 
 func (s *Service) CheckAccess(req AccessRequest) AccessCheckReply {
@@ -213,6 +305,13 @@ func (s *Service) CheckAccess(req AccessRequest) AccessCheckReply {
 		}
 	}
 	reply.Allowed = len(reply.Granted) == len(privileges)
+	if c.info.Engine == enginePostgres {
+		var err error
+		reply.Owner, reply.OwnerAccess, err = accessOwner(ctx, c.db, req)
+		if err != nil {
+			return AccessCheckReply{Error: safeError(err)}
+		}
+	}
 	return reply
 }
 
@@ -228,6 +327,9 @@ func checkPrivilege(ctx context.Context, c *connection, req AccessRequest) (bool
 		return allowed, err
 	}
 	grantee := "'" + strings.ReplaceAll(req.Role, "'", "''") + "'@'" + strings.ReplaceAll(req.Host, "'", "''") + "'"
+	if req.mariaDB && req.RoleKind == "group" {
+		grantee = "'" + strings.ReplaceAll(req.Role, "'", "''") + "'@''"
+	}
 	statement := `SELECT EXISTS (
    SELECT 1 FROM information_schema.USER_PRIVILEGES WHERE GRANTEE=? AND PRIVILEGE_TYPE=?
    UNION ALL SELECT 1 FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE=? AND PRIVILEGE_TYPE=? AND (BINARY TABLE_SCHEMA=BINARY ? OR BINARY TABLE_SCHEMA=BINARY ?)`

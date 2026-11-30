@@ -1502,6 +1502,7 @@ onBeforeUnmount(() => {
       @accept="acceptConfirm"
     />
     <AccessManager v-if="accessWorkspace" :connection-i-d="accessWorkspace.connection.id" :engine="accessWorkspace.connection.engine ?? 'mysql'"
+      :connection-name="accessWorkspace.connection.name" :address="accessWorkspace.connection.address" :version="accessWorkspace.connection.version"
       :database="accessWorkspace.connection.database" :schema="accessWorkspace.schema" @close="accessWorkspace = undefined" />
     <DropTable v-if="dropping?.tab.table" :connectionID="dropping.workspace.connection.id" :engine="dropping.workspace.connection.engine ?? 'mysql'" :schema="dropping.tab.schema" :table="dropping.tab.table"
       @close="dropping = undefined" @dropped="completeDrop" @uncertain="checkDropOutcome" />

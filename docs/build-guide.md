@@ -266,7 +266,8 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Add a Structure view across PostgreSQL, MariaDB, and MySQL with column, index, key, and constraint metadata and reviewed contextual changes.
 - [x] Verify the Structure view, type dropdown, and foreign-key creation after correcting incompatible column types (user-confirmed on macOS, 2026-11-29). [Native Structure checks](testing-m1.md#table-structure)
 - [ ] Support all server-valid column types in each engine’s creation and editing forms.
-- [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
+- [x] Add reviewed object grants/revokes, login/group-role creation, and membership workflows on PostgreSQL, MariaDB, and MySQL. Live role-based sign-in, default activation and revocation tests pass on all three fixtures; direct grants and PostgreSQL ownership are distinguished in the UI.
+- [ ] Verify the revamped permission workflow and role-based sign-in in the native Windows/macOS app. [Exact walkthrough](testing-m1.md#permissions-and-role-membership)
 
 ### Windows desktop acceptance — user report, 2026-11-30
 
@@ -297,7 +298,8 @@ These passes record the original named workflows and subsequent exact PostgreSQL
 ### M3 and distribution
 
 - [x] Implement reviewed database creation across PostgreSQL, MariaDB, and MySQL with exact-name confirmation, dedicated non-editor execution, permission/duplicate feedback, unknown-outcome inspection, and explicit PostgreSQL connection setup. Go unit/live tests pass on the three fixture engines (2026-11-30).
-- [ ] Verify the new database-creation workflow in the native Windows/macOS app. [Manual steps](testing-m1.md#database-creation)
+- [x] Verify native Windows database creation on all three engines and the revised dialog UX (user-confirmed, 2026-11-30). [Manual steps](testing-m1.md#database-creation)
+- [ ] Verify database creation on macOS and separately record native cancellation/uncertain-outcome inspection.
 - [ ] Add advanced database options and reviewed database configuration/deletion under separately agreed scope.
 
 - [x] Add bounded table identity/column metadata and structural candidate reasons; unit rules and keyed/keyless metadata checks passed on both fixture engines (2026-10-15). This does not enable editing or validate write privileges.

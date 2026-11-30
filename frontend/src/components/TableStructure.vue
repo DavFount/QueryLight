@@ -57,6 +57,7 @@ onBeforeUnmount(() => { alive = false })
     <p v-if="loading" role="status">Loading table structure…</p>
     <p v-if="error" role="alert">{{ error }} <button :disabled="loading" @click="load">Retry</button></p>
     <template v-if="definition">
+      <p v-if="engine === 'postgresql'" class="result-notice">Owner: <strong>{{ definition.owner }}</strong>. Renaming or changing this table requires ownership rights and the applicable schema permissions; SELECT/UPDATE grants alone do not allow it.</p>
       <div class="structure-scroll">
         <table aria-label="Columns">
           <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Nullable</th><th scope="col">Default</th><th v-if="editable" scope="col">Change</th></tr></thead>

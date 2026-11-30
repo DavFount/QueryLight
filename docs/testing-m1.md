@@ -340,4 +340,73 @@ Automated evidence: unit tests cover identifier quoting/bounds, preview without 
 
 Database-creation delivery checks (2026-11-30): frontend typecheck/build, Go unit tests/vet, the complete three-engine integration suite, all 49 Edge/model tests, and Windows Wails packaging passed. The SQL review screenshot was inspected at 1280×820. Handwritten-file diff checks pass; Wails-generated models contain five whitespace-only-line warnings, left generator-owned per contributor instructions. Tests created/removed only uniquely named local fixture databases/roles; production was not used for database creation. No commit/push was performed.
 
-Database creation UX follow-up (2026-11-30): verify labeled Connection/Server details, a separate amber Required permission note, and the exact name beside confirmation. Attempt an existing name: expect a bordered Database name already in use alert above actions, disabled Create database, and Choose another name returning to the preserved editable name. Review the replacement name and confirm the confirmation field is empty. Six targeted Edge/mock flows and frontend typecheck/build passed; Go tests/vet passed. Native visual acceptance remains pending.
+Database creation UX follow-up (2026-11-30): labeled Connection/Server details, a separate amber Required permission note, exact-name guidance, and actionable duplicate errors were implemented. Six targeted Edge/mock flows and frontend typecheck/build passed; Go tests/vet passed. The user confirmed the revised UI looks great and database creation works on all three engines in Windows. macOS and native uncertain-outcome checks remain separate.
+
+## Permissions and role membership
+
+Use only disposable local fixtures. Native acceptance of this revised workflow is pending. Use fresh names if any below already exist; never reuse production identities. Admin connections use database `querylight_test`, password `querylight-root-local-only`, and TLS off: PostgreSQL `postgres` at `127.0.0.1:15432`, MariaDB `root` at `127.0.0.1:13306`, MySQL `root` at `127.0.0.1:13307`.
+
+1. As the local administrator, create the test table in Statement mode. PostgreSQL:
+
+   ```sql
+   CREATE TABLE editing_fixture.ql_permissions_20261130 (id integer PRIMARY KEY, note varchar(40));
+   ```
+
+   MariaDB/MySQL:
+
+   ```sql
+   CREATE TABLE querylight_test.ql_permissions_20261130 (id integer PRIMARY KEY, note varchar(40));
+   ```
+
+   Insert one row using the matching qualified name:
+
+   ```sql
+   -- PostgreSQL
+   INSERT INTO editing_fixture.ql_permissions_20261130 VALUES (1, 'role access test');
+   -- MariaDB/MySQL (run only this line on those engines)
+   INSERT INTO querylight_test.ql_permissions_20261130 VALUES (1, 'role access test');
+   ```
+
+2. Open **Permissions → Create account**. Choose **Create group role (no login)**, name `ql_readers_20261130`. PostgreSQL/MariaDB require no group host; on MySQL enter `%` for the group host. Password is absent. Review SQL, verify the right server and role, then Apply change. Expect success without closing the manager.
+3. In **Create account**, choose **Create login**, name `ql_member_20261130`, and a synthetic test password. On MariaDB/MySQL use the specific client host shown in the note (not the database server IP); record it for cleanup. Review: password is a placeholder. Apply. The password field is cleared and no permissions are added automatically.
+4. Choose **Object access**, expand **Find an existing account or role**, search `ql_readers_20261130` and click the matching group. On MariaDB verify Identity type is Group role and host is absent. On MySQL verify Account host is `%`. Set scope Table; target schema `editing_fixture` on PostgreSQL or database `querylight_test` on MariaDB/MySQL; Object name `ql_permissions_20261130`. Check current access. Select only SELECT, review one GRANT statement, then Apply change. On PostgreSQL separately grant schema USAGE to this group in schema `editing_fixture` using the same review/apply steps.
+5. Choose **Role membership**, find/select `ql_member_20261130` (MariaDB Identity type Login account). Check memberships: no direct memberships yet. Enter group `ql_readers_20261130` (MySQL group host `%`), action Assign role, review the group → member direction, then Apply. Check memberships again. No ADMIN OPTION should have been added. PostgreSQL should show inheritance and SET ROLE status. MariaDB/MySQL: choose Set default role for that group and review/apply separately; check again for Default role. This selection applies to new sign-ins, not existing sessions.
+6. Connect through a new temporary connection as `ql_member_20261130` with its password, using the same server/port/database. In Rows mode run the matching statement:
+
+   ```sql
+   -- PostgreSQL
+   SELECT * FROM editing_fixture.ql_permissions_20261130;
+   -- MariaDB/MySQL
+   SELECT * FROM querylight_test.ql_permissions_20261130;
+   ```
+
+   Expect the one row. Do not run both dialect examples together. No direct SELECT grant was given to the login; access came through the group. Disconnect this temporary member connection before later revocation checks.
+7. PostgreSQL administrator: in Object access inspect the member's Table privileges. Expect effective SELECT access, table owner `postgres`, and no currently inherited ownership rights. Open the test table's Structure view: owner is also shown there. A data grant must not be described as permission to rename. Optional ownership-role check using only this fresh table: grant schema CREATE to the group through Object access, then as administrator run `ALTER TABLE editing_fixture.ql_permissions_20261130 OWNER TO ql_readers_20261130;`. Recheck member access: it now inherits ownership rights; Structure shows the group as owner. Do not transfer an existing user table.
+8. Back in the administrator manager, choose Role membership for the member. MariaDB/MySQL: Clear default roles, review/apply, then verify Default role is gone. On all engines select Remove role for `ql_readers_20261130`, review and apply. Check memberships: the assignment is gone. Reconnect as the member with database `querylight_test`; PostgreSQL's same SELECT must now fail. MariaDB/MySQL may reject the connection itself once database access is gone; alternatively connect with an empty Database field and verify the fully qualified SELECT fails. PostgreSQL ownership rights inherited through that role must also be gone. Disconnect the member.
+9. As the normal restricted fixture `querylight` account, attempt creating a fresh group role. Expect a permission error, preserved review, and no success indication. If you've manually expanded that role's authority, use a restricted test account instead. Account-directory denial on MariaDB/MySQL must explain the limitation while allowing manual identity entry. Changing a target after an access check clears old results and selected privileges. At a small window size the title and Review/Cancel remain reachable. Native close still uses the app guard.
+
+Cleanup as the local administrator, only for the fresh objects above. PostgreSQL:
+
+```sql
+DROP TABLE editing_fixture.ql_permissions_20261130;
+```
+
+Then submit each separately in Statement mode:
+
+```sql
+DROP OWNED BY ql_readers_20261130;
+```
+
+```sql
+DROP ROLE ql_member_20261130;
+```
+
+```sql
+DROP ROLE ql_readers_20261130;
+```
+
+For MariaDB/MySQL, drop `querylight_test.ql_permissions_20261130`, then `DROP USER 'ql_member_20261130'@'<the exact client host recorded in step 3>';`. MariaDB group cleanup is `DROP ROLE ql_readers_20261130;`; MySQL group cleanup is `DROP ROLE 'ql_readers_20261130'@'%';`. Submit each separately. Delete only temporary connection profiles you created for this test. Keep all existing fixtures and mock users/posts intact.
+
+Automated coverage includes quoted identities, validation, redacted login preview, one execution outside editor transactions even on driver bad-connection errors, cancellation uncertainty, restricted administrative failure, real group-based sign-in/default activation/revocation on all three engines, owner/inherited-owner metadata, stale UI checks, and unavailable account directories. Native acceptance remains distinct. Ownership transfer UI, role deletion UI, membership-option editing, PostgreSQL default privileges, and complete effective MariaDB/MySQL role/grant inventories are not implemented.
+
+Delivery evidence (2026-11-30): frontend typecheck/build, Go unit tests/vet, all 54 Edge/mock tests, the full local integration suite, and Windows Wails packaging passed. The six targeted permission UI tests passed again after final feedback/layout refinements; expanded role integration checks verified revoked members cannot read on all engines and PostgreSQL SET-only/non-inherited membership is not treated as current ownership. Fixture versions: PostgreSQL 17.12, MariaDB 11.4.12, MySQL 8.4.11. Screenshots were inspected at 1280×820 and 800×640 with visible title/actions. Tests used only unique local synthetic tables/accounts/roles, never production. No commit or push performed.

@@ -9,6 +9,7 @@ async function bridge(page: Page) {
     const editors = new Map<string, string>()
     const transactions = new Map<string, string>()
     const postgresConnections = new Set<string>()
+    const mariaConnections = new Set<string>()
     const createdDatabases = new Set<string>()
     const tableNames = ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples']
     const savedLabels = new Map<number, string>()
@@ -41,6 +42,7 @@ async function bridge(page: Page) {
       const id = `connection-${++next}`
       const engine = cfg.engine || 'mysql'
       if (engine === 'postgresql') postgresConnections.add(id)
+      if (cfg.port === 13306) mariaConnections.add(id)
       return {
         id, engine, name: cfg.name, address: `${cfg.host}:${cfg.port}`,
         version: engine === 'postgresql' ? 'PostgreSQL 17.12' : cfg.port === 13306 ? '11.4.12-MariaDB' : '8.4.11',
@@ -100,6 +102,7 @@ async function bridge(page: Page) {
         {value:'varchar',label:'varchar',group:'Character',argument:'length'},
       ], error: null }),
       GetTableStructure: async () => ({
+        owner: 'fixture_owner',
         columns: [{ name: 'id', type: 'int', nullable: false, hasDefault: false }, { name: 'label', type: 'varchar(100)', nullable: true, hasDefault: false }],
         constraints: [{ name: 'PRIMARY', kind: 'PRIMARY KEY', columns: 'id' }],
         indexes: [{ name: 'PRIMARY', kind: 'Unique', columns: 'id' }], error: null,
@@ -107,12 +110,25 @@ async function bridge(page: Page) {
       PreviewTableDesign: async (request: any) => ({ sql: `ALTER TABLE ${request.table} ADD COLUMN ${request.column.name} ${request.column.type}`, error: null }),
       StartTableDesign: async () => start(rows(0)),
       AccountClientHost: async () => ({ host: '192.168.65.1', error: null }),
-      CheckAccess: async () => ({ allowed: false, granted: ['SELECT'], direct: true, error: null }),
+      FindAccessPrincipals: async (_id: string, search: string) => (window as any).__directoryDenied
+        ? { error: { code: 'permission', message: 'Catalog permission denied.' } }
+        : { principals: [{ name: 'fixture_account', host: postgresConnections.has(_id) ? '' : '192.168.65.1', kind: 'login' }, { name: 'fixture_editors', host: postgresConnections.has(_id) || mariaConnections.has(_id) ? '' : '%', kind: postgresConnections.has(_id) || mariaConnections.has(_id) ? 'group' : 'account' }].filter(p => p.name.includes(search)), truncated: false, error: null },
+      GetAccessMemberships: async () => ({ memberships: [{ name: 'fixture_editors', host: '', admin: false, inherit: true, setRole: true, default: false }], truncated: false, error: null }),
+      CheckAccess: async (request: any) => {
+        if ((window as any).__slowAccess) await new Promise(resolve => setTimeout(resolve, 600))
+        return { allowed: false, granted: ['SELECT'], direct: !postgresConnections.has(request.connectionID), owner: postgresConnections.has(request.connectionID) ? 'fixture_owner' : '', ownerAccess: false, error: null }
+      },
       PreviewAccess: async (request: any) => ({
-        sql: request.action === 'create' ? `CREATE USER ${request.role} IDENTIFIED BY '[password entered]'` :
+        sql: request.action === 'create' ? `CREATE USER ${request.role} IDENTIFIED BY '[password entered]'` : request.action === 'create_role' ? `CREATE ROLE ${request.role}` : request.action.endsWith('_role') ? `${request.action} ${request.grantedRole} TO ${request.role}` :
           `GRANT ${request.privileges.join(', ')} ON ${request.schema}.* TO ${request.role}`, error: null,
       }),
-      StartAccess: async () => start(rows(0)),
+      StartAccess: async (request: any) => {
+        const state = window as any
+        state.__accessRequests = [...(state.__accessRequests ?? []), request]
+        const reply = start(rows(0))
+        if (state.__accessUnknown) operations.set(reply.id, { id: reply.id, status: 'failed', error: { code: 'access_unknown', message: 'Outcome unknown.', outcomeUnknown: true } })
+        return reply
+      },
       ChooseCSVImport: async () => ({ token: 'csv-fixture', name: 'fixture.csv', cancelled: false, error: null }),
       PreviewCSVImport: async () => ({ headers: ['label'], sample: [{ line: 2, values: ['one'] }, { line: 3, values: [''] }], rowCount: 2, error: null }),
       StartCSVImport: async (request: any) => {
@@ -1077,20 +1093,122 @@ test('manages an editor transaction, reviews a column change and redacts account
   await expect(access.getByRole('textbox', { name: /Account host/ })).toHaveValue('192.168.65.1')
   await access.getByLabel('Account name').fill('fixture_account')
   await access.getByRole('button', { name: 'Check current access' }).click()
-  await expect(access.getByText('Has access', { exact: true })).toBeVisible()
+  await expect(access.getByText('Direct grant found', { exact: true })).toBeVisible()
   await expect(access.getByRole('button', { name: 'Review SQL' })).toBeDisabled()
   await access.getByRole('checkbox', { name: /^SELECT/ }).check()
   await access.getByRole('checkbox', { name: /^INSERT/ }).check()
   await access.getByRole('button', { name: 'Review SQL' }).click()
   await expect(access).toContainText('GRANT SELECT, INSERT ON querylight_test.* TO fixture_account')
   await access.getByRole('button', { name: 'Back', exact: true }).click()
-  await access.getByRole('combobox', { name: 'Action' }).selectOption('create')
+  await access.getByRole('button', { name: 'Create account', exact: true }).click()
   await access.getByLabel('Password').fill('fixture-secret')
   await access.getByRole('button', { name: 'Review SQL' }).click()
   await expect(access).toContainText('[password entered]')
   await expect(access).not.toContainText('fixture-secret')
   await access.getByRole('button', { name: 'Apply change' }).click()
-  await expect(access).toHaveCount(0)
+  await expect(access.getByRole('status')).toContainText('Change applied')
+  await expect(access.getByLabel('Password')).toHaveValue('')
+  await access.getByRole('button', { name: 'Cancel', exact: true }).click()
+})
+
+for (const preset of ['PostgreSQL :15432', 'MariaDB :13306', 'MySQL :13307']) {
+  test(`permissions workflow creates and assigns a group role on ${preset}`, async ({ page }) => {
+    const pg = preset.startsWith('PostgreSQL')
+    const maria = preset.startsWith('MariaDB')
+    await page.getByRole('button', { name: preset, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: 'Permissions', exact: true }).click()
+    const access = page.getByRole('dialog', { name: 'Permissions and accounts' })
+    if (pg) {
+      await page.setViewportSize({ width: 800, height: 640 })
+      await expect(access.getByRole('heading', { name: 'Permissions and accounts' })).toBeVisible()
+      await expect(access.getByRole('button', { name: 'Review SQL', exact: true })).toBeInViewport()
+      await page.screenshot({ path: 'test-results/permissions-compact.png', fullPage: true })
+      await page.setViewportSize({ width: 1280, height: 820 })
+    }
+    await access.getByRole('button', { name: 'Create account', exact: true }).click()
+    await access.getByRole('combobox', { name: 'Action', exact: true }).selectOption('create_role')
+    await access.getByLabel(pg ? 'Role name' : 'Account name', { exact: true }).fill('fixture_editors')
+    if (!pg && !maria) await access.getByLabel('Account host', { exact: true }).fill('%')
+    await expect(access.getByLabel('Password', { exact: true })).toHaveCount(0)
+    if (maria) await expect(access.getByLabel('Account host', { exact: true })).toHaveCount(0)
+    await access.getByRole('button', { name: 'Review SQL', exact: true }).click()
+    expect(await page.evaluate(() => (window as any).__accessRequests ?? [])).toEqual([])
+    await expect(access.locator('pre')).toContainText('CREATE ROLE fixture_editors')
+    await access.getByRole('button', { name: 'Apply change', exact: true }).click()
+    await expect(access.getByRole('status')).toContainText('Change applied')
+    await access.getByRole('button', { name: 'Role membership', exact: true }).click()
+    await access.getByText('Find an existing account or role', { exact: true }).click()
+    await access.getByRole('button', { name: /^fixture_account/ }).click()
+    if (maria) await expect(access.getByRole('combobox', { name: 'Identity type', exact: true })).toHaveValue('login')
+    await access.getByRole('button', { name: 'Check memberships', exact: true }).click()
+    await expect(access.locator('.memberships')).toContainText('fixture_editors')
+    await expect(access.locator('.memberships')).toContainText(pg ? 'Inherit: yes' : 'Not a default role')
+    if (pg) await page.screenshot({ path: 'test-results/permissions-membership.png', fullPage: true })
+    await access.getByLabel('Group role to assign or remove').fill('fixture_editors')
+    if (!pg && !maria) await access.getByLabel('Group role host').fill('%')
+    await access.getByRole('button', { name: 'Review SQL', exact: true }).click()
+    await expect(access.locator('pre')).toContainText('grant_role fixture_editors TO fixture_account')
+    await access.getByRole('button', { name: 'Apply change', exact: true }).click()
+    await expect(access.getByRole('status')).toContainText('Change applied')
+    const requests = await page.evaluate(() => (window as any).__accessRequests)
+    expect(requests).toHaveLength(2)
+    expect(requests[0].action).toBe('create_role')
+    expect(requests[0].roleKind).toBe('group')
+    expect(requests[1].action).toBe('grant_role')
+    expect(requests[1].role).toBe('fixture_account')
+    if (!pg) {
+      await access.getByRole('combobox', { name: 'Action', exact: true }).selectOption('default_role')
+      await access.getByRole('button', { name: 'Review SQL', exact: true }).click()
+      await expect(access).toContainText('replaces the account')
+      await access.getByRole('button', { name: 'Apply change', exact: true }).click()
+      await expect(access.getByRole('status')).toContainText('Change applied')
+      expect(await page.evaluate(() => (window as any).__accessRequests[2].action)).toBe('default_role')
+    }
+  })
+}
+
+test('permissions workflow explains PostgreSQL ownership and rejects stale access checks', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Structure', exact: true }).click()
+  await expect(page.getByText('Owner:', { exact: false })).toContainText('fixture_owner')
+  await page.getByRole('button', { name: 'Permissions', exact: true }).click()
+  const access = page.getByRole('dialog', { name: 'Permissions and accounts' })
+  await access.getByLabel('Role name', { exact: true }).fill('fixture_account')
+  await access.getByRole('combobox', { name: 'Scope', exact: true }).selectOption('table')
+  await access.getByLabel('Object name', { exact: true }).fill('grid_rows')
+  await access.getByRole('button', { name: 'Check current access', exact: true }).click()
+  await expect(access.locator('.owner-details')).toContainText('fixture_owner')
+  await expect(access.locator('.owner-details')).toContainText('do not allow table renaming')
+  await access.getByRole('checkbox', { name: /^SELECT/ }).check()
+  await page.screenshot({ path: 'test-results/permissions-postgres-access.png', fullPage: true })
+  await page.evaluate(() => { (window as any).__slowAccess = true })
+  await access.getByRole('button', { name: 'Check current access', exact: true }).click()
+  await access.getByLabel('Role name', { exact: true }).fill('different_role')
+  await expect(access.getByRole('checkbox', { name: /^SELECT/ })).not.toBeChecked()
+  await expect(access.getByRole('button', { name: 'Review SQL', exact: true })).toBeDisabled()
+  await expect(access.getByRole('button', { name: 'Check current access', exact: true })).toBeEnabled()
+  await expect(access.locator('.owner-details')).toHaveCount(0)
+})
+
+test('permissions workflow keeps manual entry usable without directory access and blocks uncertain replay', async ({ page }) => {
+  await page.evaluate(() => { (window as any).__directoryDenied = true })
+  await connect(page)
+  await page.getByRole('button', { name: 'Permissions', exact: true }).click()
+  const access = page.getByRole('dialog', { name: 'Permissions and accounts' })
+  await access.getByText('Find an existing account or role', { exact: true }).click()
+  await expect(access.getByRole('alert')).toContainText('exact identity')
+  await access.getByLabel('Account name', { exact: true }).fill('manual_account')
+  await access.getByRole('checkbox', { name: /^SELECT/ }).check()
+  await access.getByRole('button', { name: 'Review SQL', exact: true }).click()
+  await page.evaluate(() => { (window as any).__accessUnknown = true })
+  await access.getByRole('button', { name: 'Apply change', exact: true }).click()
+  await expect(access.getByRole('alert')).toContainText('could not be confirmed')
+  await expect(access.getByRole('button', { name: 'Apply change', exact: true })).toBeDisabled()
+  await expect(access.getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
+  expect(await page.evaluate(() => (window as any).__accessRequests.length)).toBe(1)
 })
 
 test('previews, maps and explicitly imports a CSV file', async ({ page }) => {

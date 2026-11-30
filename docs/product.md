@@ -14,4 +14,6 @@ The management roadmap covers table and row operations across all three engines,
 
 Reviewed database creation is available on all three engines. Users review generated SQL and retype the database name; PostgreSQL requires an authorized administrator connection and separate connection setup for the new database. Existing workspaces and editor transactions remain unchanged. Advanced database options and database deletion/configuration are later work.
 
+The permission manager separates identity creation, object grants, and role membership. Users can create logins or group roles, inspect visible accounts and direct memberships, review object access, and apply each change explicitly. PostgreSQL ownership appears separately because data grants do not authorize table renaming. MariaDB/MySQL role assignment and default activation remain separate choices. Limited catalog visibility must produce honest feedback and preserve manual entry.
+
 Recommendation: no tray behavior initially. Minimize goes to the taskbar; closing releases sessions and exits. Add a close guard for unsaved SQL/running work/open transactions when those features exist. An opt-in tray needs an intentional background workflow first.

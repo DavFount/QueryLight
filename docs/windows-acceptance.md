@@ -196,7 +196,11 @@ Alternatively, set QUERYLIGHT_TLS_ENGINE (postgresql or mysql), HOST, PORT, USER
 
 ## L. Database creation
 
-Follow the [database creation native test](testing-m1.md#database-creation) on each local engine. This is new development after the seven passed chat-test groups and needs its own native acceptance result. It requires a local administrator connection for the successful path and exact-name confirmation after SQL review. Check the PostgreSQL explicit new-connection handoff, MariaDB/MySQL explorer refresh, unchanged older editor transactions, duplicate and permission feedback, and the blocked Apply shortcut while the dialog is open. The first version uses server defaults; advanced owner/encoding/template settings and database deletion/configuration remain later work.
+Native Windows database creation works on PostgreSQL, MariaDB, and MySQL, and the revised confirmation/duplicate-error UI looks good (user-confirmed, 2026-11-30). The [database creation native test](testing-m1.md#database-creation) remains the repeatable runbook; cancellation/uncertain-outcome and macOS checks are separate. The first version uses server defaults; advanced owner/encoding/template settings and database deletion/configuration remain later work.
+
+## M. Revamped permissions and role membership
+
+Follow the [exact permissions walkthrough](testing-m1.md#permissions-and-role-membership) using fresh local accounts/roles/tables on all three fixtures. Check optional account lookup/manual entry, ownership versus privileges, group creation, role assignment, separate MariaDB/MySQL default activation, a fresh login that reads through the role, and loss of access after membership removal. This revised native workflow has not yet been accepted; the earlier Permissions/Creating Accounts passes cover the previous UI.
 
 ## Cleanup and result recording
 

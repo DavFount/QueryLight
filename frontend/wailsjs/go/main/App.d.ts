@@ -36,6 +36,10 @@ export function Disconnect(arg1:string):Promise<application.ActionReply>;
 
 export function ExportProfile(arg1:string):Promise<application.ProfileReply>;
 
+export function FindAccessPrincipals(arg1:string,arg2:string):Promise<application.AccessPrincipalsReply>;
+
+export function GetAccessMemberships(arg1:application.AccessRequest):Promise<application.AccessMembershipsReply>;
+
 export function GetOperation(arg1:string):Promise<application.OperationView>;
 
 export function GetPreferences():Promise<application.PreferencesReply>;

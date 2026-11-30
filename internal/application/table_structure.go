@@ -19,6 +19,7 @@ type StructureKey struct {
 	Columns string `json:"columns"`
 }
 type StructureReply struct {
+	Owner       string            `json:"owner"`
 	Columns     []StructureColumn `json:"columns"`
 	Constraints []StructureKey    `json:"constraints"`
 	Indexes     []StructureKey    `json:"indexes"`
@@ -78,6 +79,11 @@ func (s *Service) GetTableStructure(connectionID, schema, table string) Structur
 		return StructureReply{Error: safeError(err)}
 	}
 	reply := StructureReply{Columns: []StructureColumn{}, Constraints: []StructureKey{}, Indexes: []StructureKey{}}
+	if c.info.Engine == enginePostgres {
+		if err := tx.QueryRowContext(ctx, `SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=$2`, schema, table).Scan(&reply.Owner); err != nil {
+			return StructureReply{Error: safeError(err)}
+		}
+	}
 	read := func(statement string, scan func(*sql.Rows) error) error {
 		rows, err := tx.QueryContext(ctx, statement, schema, table)
 		if err != nil {
