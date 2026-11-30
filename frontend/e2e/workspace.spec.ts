@@ -7,6 +7,7 @@ async function bridge(page: Page) {
     let next = 0
     const operations = new Map<string, any>()
     const editors = new Map<string, string>()
+    const transactions = new Map<string, string>()
     const postgresConnections = new Set<string>()
     const tableNames = ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples']
     const savedLabels = new Map<number, string>()
@@ -90,6 +91,15 @@ async function bridge(page: Page) {
       ChooseCSVImport: async () => ({ token: 'csv-fixture', name: 'fixture.csv', cancelled: false, error: null }),
       PreviewCSVImport: async () => ({ headers: ['label'], sample: [{ line: 2, values: ['one'] }, { line: 3, values: [''] }], rowCount: 2, error: null }),
       StartCSVImport: async (request: any) => {
+        if ((window as any).__csvFailure) {
+          const unknown = (window as any).__csvFailure === 'unknown'
+          const reply = start(null)
+          operations.set(reply.id, { id: reply.id, status: 'failed', error: {
+            code: unknown ? 'commit_unknown' : 'constraint', outcomeUnknown: unknown,
+            message: unknown ? 'Commit could not be confirmed.' : 'CSV line 3 violates a unique constraint. No rows were imported.',
+          } })
+          return reply
+        }
         ;(window as any).__csvImport = request
         return start({ ...rows(0), affectedRows: '2' })
       },
@@ -190,7 +200,11 @@ async function bridge(page: Page) {
               },
             }
           : { connection: connection(cfg), error: null },
-      GetPreferences: async () => ({ preferences: { version: 1, sqlMode: 'rows', pageSize: 500 }, error: null }),
+      GetPreferences: async () => ({ preferences: JSON.parse(sessionStorage.getItem('mock-preferences') ?? '{"version":1,"sqlMode":"rows","pageSize":500}'), error: null }),
+      SavePreferences: async (preferences: any) => {
+        sessionStorage.setItem('mock-preferences', JSON.stringify(preferences))
+        return { preferences, error: null }
+      },
       Disconnect: async () => ({ error: null }),
       ListSchemas: async (id: string) => ({
         schemas: postgresConnections.has(id) ? ['public', 'Odd Schema'] : ['information_schema', 'querylight_test'],
@@ -265,7 +279,7 @@ async function bridge(page: Page) {
           table: { engine: 'PostgreSQL', primaryKey: editable ? ['id'] : [],
             columns: editable ? [
               { name: 'id', dataType: 'int', nullable: false, generated: false, readOnly: true },
-              { name: 'label', dataType: 'varchar', nullable: false, generated: false },
+              { name: 'label', dataType: 'varchar', nullable: false, generated: false, insertable: true },
               { name: 'note', dataType: 'text', nullable: true, generated: false, insertable: true },
             ] : [],
             editCandidate: editable, insertCandidate: editable, deleteCandidate: editable, readOnlyReason: editable ? '' : 'No updatable PostgreSQL text or varchar columns.' },
@@ -337,7 +351,23 @@ async function bridge(page: Page) {
       StartExecution: async (req: any) => {
         if (req.transaction) {
           const reply = start(rows(0))
-          operations.get(reply.id).transactionState = req.transaction === 'begin' ? 'open' : 'idle'
+          const state = req.transaction === 'begin' ? 'open' : 'idle'
+          transactions.set(req.editorID, state)
+          operations.get(reply.id).transactionState = state
+          return reply
+        }
+        if (req.sql.includes('SYNTAX_ERROR')) {
+          const reply = start(null)
+          transactions.set(req.editorID, (window as any).__postgresSyntax ? 'failed' : transactions.get(req.editorID) ?? 'idle')
+          operations.set(reply.id, { id: reply.id, status: 'failed', transactionState: transactions.get(req.editorID),
+            error: { code: 'sql', message: 'SQL syntax error.', outcomeUnknown: false, sessionLost: false } })
+          return reply
+        }
+        if (req.sql.includes('IMPLICIT_COMMIT')) {
+          transactions.set(req.editorID, 'idle')
+          const reply = start(rows(0))
+          operations.get(reply.id).transactionState = 'idle'
+          operations.get(reply.id).transactionNotice = 'The server implicitly committed the transaction.'
           return reply
         }
         if (req.recordHistory && history.enabled) {
@@ -387,6 +417,7 @@ async function bridge(page: Page) {
         return () => { delete (window as any).__requestClose }
       },
       ClipboardSetText: async (value: string) => {
+        if ((window as any).__clipboardFailure) return false
         ;(window as any).__copied = value
         return true
       },
@@ -864,7 +895,7 @@ test('reviews and applies mixed PostgreSQL row drafts', async ({ page }) => {
   await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
   for (const mode of ['default', 'null', 'value']) {
     await page.getByRole('button', { name: 'Add row', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Add row' }).getByLabel('Use').selectOption(mode)
+    await page.getByRole('dialog', { name: 'Add row' }).getByRole('group', { name: /^note/ }).getByLabel('Use').selectOption(mode)
     await page.getByRole('button', { name: 'Queue row', exact: true }).click()
   }
   await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
@@ -1058,4 +1089,112 @@ test('previews, maps and explicitly imports a CSV file', async ({ page }) => {
   expect(await page.evaluate(() => (window as any).__csvImport.mappings)).toEqual([
     { source: 0, column: 'label', empty: 'null' },
   ])
+})
+
+test('SQL defaults survive reload and apply only to newly opened tabs and pages', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'SQL settings', exact: true }).click()
+  await page.getByLabel('Default run mode').selectOption('statement')
+  await page.getByLabel('Rows per new table preview page').selectOption('100')
+  await expect(page.getByLabel('Run as')).toHaveValue('rows')
+  await page.getByRole('button', { name: 'New SQL editor', exact: true }).click()
+  await expect(page.getByLabel('Run as')).toHaveValue('statement')
+  await page.reload()
+  await connect(page)
+  await expect(page.getByLabel('Run as')).toHaveValue('statement')
+  await page.getByRole('button', { name: 'SQL settings', exact: true }).click()
+  await expect(page.getByLabel('Rows per new table preview page')).toHaveValue('100')
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await expect(page.getByText('100 rows fetched', { exact: false })).toBeVisible()
+  expect(await page.evaluate(() => (window as any).__executions ?? 0)).toBe(0)
+})
+
+for (const preset of ['PostgreSQL :15432', 'MariaDB :13306', 'MySQL :13307']) {
+  test(`transaction controls recover from SQL errors on ${preset}`, async ({ page }) => {
+    await page.getByRole('button', { name: preset, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: 'Begin', exact: true }).click()
+    await expect(page.getByText('Transaction open', { exact: true })).toBeVisible()
+    await page.evaluate((postgres) => { (window as any).__postgresSyntax = postgres }, preset.startsWith('PostgreSQL'))
+    await page.getByLabel('Run as').selectOption('statement')
+    const editor = page.getByRole('textbox', { name: 'SQL statement' })
+    await editor.fill('SELEC /* SYNTAX_ERROR */')
+    await page.getByRole('button', { name: /▶ Run/ }).click()
+    await expect(page.getByRole('alert')).toContainText('SQL syntax error')
+    await expect(editor).toContainText('SYNTAX_ERROR')
+    if (preset.startsWith('PostgreSQL')) {
+      await expect(page.getByRole('button', { name: 'Commit', exact: true })).toBeDisabled()
+      await expect(page.getByText('Transaction failed · Rollback required')).toBeVisible()
+    }
+    await page.getByRole('button', { name: 'Rollback', exact: true }).click()
+    await expect(page.getByText('No open transaction', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Begin', exact: true }).click()
+    await page.getByRole('button', { name: 'Commit', exact: true }).click()
+    await page.getByRole('button', { name: 'Commit transaction', exact: true }).click()
+    await expect(page.getByText('No open transaction', { exact: true })).toBeVisible()
+    if (!preset.startsWith('PostgreSQL')) {
+      await page.getByRole('button', { name: 'Begin', exact: true }).click()
+      await editor.fill('CREATE TABLE fixture /* IMPLICIT_COMMIT */')
+      await page.getByRole('button', { name: /▶ Run/ }).click()
+      await expect(page.getByText('The server implicitly committed the transaction.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Rollback', exact: true })).toBeDisabled()
+    }
+  })
+
+  test(`CSV failures retain review and uncertain outcomes block retry on ${preset}`, async ({ page }) => {
+    await page.getByRole('button', { name: preset, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
+    const openReview = async () => {
+      await page.getByRole('button', { name: 'Import CSV', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Import CSV', exact: true })
+      await dialog.getByRole('button', { name: 'Choose CSV' }).click()
+      await dialog.getByRole('button', { name: 'Review import' }).click()
+      return dialog
+    }
+    let dialog = await openReview()
+    await page.evaluate(() => { (window as any).__csvFailure = 'constraint' })
+    await dialog.getByRole('button', { name: 'Import rows' }).click()
+    await expect(dialog).toContainText('CSV line 3')
+    await expect(dialog.getByRole('button', { name: 'Import rows' })).toBeEnabled()
+    await page.evaluate(() => { (window as any).__csvFailure = '' })
+    await dialog.getByRole('button', { name: 'Import rows' }).click()
+    await expect(page.getByText('Imported 2 rows.')).toBeVisible()
+    dialog = await openReview()
+    await page.evaluate(() => { (window as any).__csvFailure = 'unknown' })
+    await dialog.getByRole('button', { name: 'Import rows' }).click()
+    await expect(dialog).toContainText('Check the table before trying again')
+    await expect(dialog.getByRole('button', { name: 'Import rows' })).toBeDisabled()
+  })
+}
+
+test('clipboard preserves multiline draft text and reports a native clipboard failure', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit local draft' }).click()
+  const text = 'first line 雪\nsecond line 🎮'
+  await page.getByRole('textbox', { name: 'Draft value' }).fill(text)
+  await page.getByRole('button', { name: 'Queue draft' }).click()
+  await page.getByRole('button', { name: 'Copy value', exact: true }).click()
+  expect(await page.evaluate(() => (window as any).__copied)).toBe(text)
+  await page.evaluate(() => { (window as any).__clipboardFailure = true })
+  await page.getByRole('button', { name: 'Copy value', exact: true }).click()
+  await expect(page.locator('.value-inspector')).toContainText('Select and copy the value below.')
+  await expect(page.locator('.value-inspector pre')).toHaveText(text)
+})
+
+test('disconnect during a slow query settles the workspace without replay on reconnect', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('textbox', { name: 'SQL statement' }).fill('SELECT SLEEP(15)')
+  await page.getByRole('button', { name: /▶ Run/ }).click()
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'MariaDB :13306', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /SQL 2/ })).toBeVisible()
+  expect(await page.evaluate(() => (window as any).__executions)).toBe(1)
+  await expect(page.getByRole('button', { name: /▶ Run/ })).toBeEnabled()
 })

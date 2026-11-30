@@ -217,6 +217,27 @@ func TestLiveManagement(t *testing.T) {
 			if err := db.QueryRowContext(ctx, "SELECT note FROM "+csvTable+" WHERE label='first' AND empty_value IS NULL").Scan(&note); err != nil || note != "server" {
 				t.Fatalf("stored CSV values: %q, %v", note, err)
 			}
+			// A repeated import must roll back even when its first row was valid.
+			repeated := load(openPreview(), "label,note,empty_value\nthird,,\nfirst,duplicate,\n")
+			attempted = service.StartCSVImport(repeated)
+			if attempted.Error != nil {
+				t.Fatal(attempted.Error)
+			}
+			rejected = await(t, service, attempted.ID)
+			service.ReleaseOperation(attempted.ID)
+			if rejected.Error == nil || rejected.Error.OutcomeUnknown || !strings.Contains(rejected.Error.Message, "CSV line 3") {
+				t.Fatal("repeat import did not report confirmed rollback")
+			}
+			if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+csvTable).Scan(&count); err != nil || count != 2 {
+				t.Fatal("repeat import partially changed existing data", err)
+			}
+			additional := load(openPreview(), "label,note,empty_value\nthird,,\nfourth,,\n")
+			if result := op(service.StartCSVImport(additional)); result.Result.AffectedRows != "2" {
+				t.Fatal("corrected repeat import did not succeed")
+			}
+			if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+csvTable).Scan(&count); err != nil || count != 4 {
+				t.Fatal("corrected repeat import stored wrong row count", err)
+			}
 
 			admin := config
 			admin.User, admin.Password = "root", "querylight-root-local-only"

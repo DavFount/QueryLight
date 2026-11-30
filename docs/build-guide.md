@@ -2,7 +2,7 @@
 
 This is the implementation roadmap and day-to-day build guide. Read it with [architecture.md](architecture.md) for database/session/value rules and [product.md](product.md) for UX scope. The checklist below is the source of truth for completion; check an item only when its stated evidence exists.
 
-The connection manager, explorer, SQL editor, bounded table preview, and transactional apply for text/NULL drafts are implemented. See [testing-m1.md](testing-m1.md) for test steps and verified coverage. Saved connection profiles and password-free import/export are implemented. General preferences and history remain planned.
+The connection manager, explorer, SQL editor, bounded table previews, transactional row operations, table management, and CSV import are implemented across the supported engines. Saved profiles, password-free sharing, SQL recovery/history, saved queries, and basic SQL preferences are implemented. See [testing-m1.md](testing-m1.md) and the [acceptance runbook](windows-acceptance.md) for coverage and remaining native checks.
 
 ## System architecture
 
@@ -245,7 +245,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify a native macOS connection to the PostgreSQL fixture and execute a query that returns the expected database and schema (user screenshot, 2026-11-27).
 - [x] Verify native macOS SQL editor schema switching and cancellation feedback, including the action to open a new SQL session (user screenshots, 2026-11-27).
 - [x] Verify the native macOS app opens a PostgreSQL table with a quoted identifier and displays an ordered read-only preview (user screenshot, 2026-11-27).
-- [ ] Connect to a trusted-certificate PostgreSQL fixture.
+- [x] Verify a certificate/hostname-verified PostgreSQL connection using the production ops-dashboard endpoint as a test-only probe, followed by user-confirmed native connection with verified TLS enabled (2026-11-30). No production writes. The local PostgreSQL fixture still uses plaintext; disposable protocol tests separately cover trusted/invalid certificates and TLS refusal.
 - [x] Apply PostgreSQL table filters and native sorting before the preview limit. PostgreSQL 17.12 fixtures and browser checks cover rows beyond the default preview, NULL versus empty text, and sort direction.
 - [x] Verify PostgreSQL filters and sorting in the native macOS app, including exact empty text versus a nonmatching word (user-confirmed, 2026-11-27).
 - [x] Add transactional PostgreSQL text/NULL updates for eligible keyed tables. Live fixture tests cover column privileges, filtered previews, conflicts, deferred constraints, schema drift, and uncertain commit. All 20 browser tests and the macOS build pass.
@@ -269,6 +269,9 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 
 ### Windows desktop acceptance — user report, 2026-11-30
+
+- [x] Expand automated acceptance coverage: real three-engine disconnect/shutdown rollback, repeated CSV rollback/import, settings reload, per-engine transaction error controls, CSV failure/unknown outcomes, clipboard failure, and disconnect without replay. All 43 Edge/model checks and the local live suite passed (2026-11-30). Exact native cases remain in the [runbook](windows-acceptance.md).
+- [x] Verify Windows Credential Manager create/read/replace/delete through a fresh synthetic entry, with automatic cleanup (opt-in nativeacceptance test, 2026-11-30). This does not substitute for the full GUI/profile restart workflow.
 
 - [x] Saved Connections.
 - [x] Creating Tables.

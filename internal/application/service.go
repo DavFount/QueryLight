@@ -165,6 +165,10 @@ func openDB(ctx context.Context, cfg ConnectionConfig) (*sql.DB, *Failure) {
 	return db, nil
 }
 func mysqlConnector(cfg ConnectionConfig) (driver.Connector, error) {
+	return mysql.NewConnector(mysqlConfig(cfg))
+}
+
+func mysqlConfig(cfg ConnectionConfig) *mysql.Config {
 	c := mysql.NewConfig()
 	c.Net = "tcp"
 	c.Addr = net.JoinHostPort(strings.TrimSpace(cfg.Host), strconv.Itoa(cfg.Port))
@@ -181,7 +185,7 @@ func mysqlConnector(cfg ConnectionConfig) (driver.Connector, error) {
 	if cfg.TLS {
 		c.TLSConfig = "true"
 	}
-	return mysql.NewConnector(c)
+	return c
 }
 
 func (s *Service) Connect(cfg ConnectionConfig, testOnly bool) ConnectionReply {

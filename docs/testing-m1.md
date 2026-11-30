@@ -1,6 +1,8 @@
 # First workflow: desktop test checklist
 
-This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Text/NULL drafts can be applied, and the SQL workspace includes local query history. Pagination and manual transaction controls remain pending. Explicit SQL can modify data; use only the disposable fixtures below.
+This build is ready for user testing of connection → explorer → table inspection/transactional drafts → SQL execution. All three engines support keyed pagination, supported typed row operations, CSV import, and editor transaction controls. The workspace includes history, saved queries, recovery, and preferences. Explicit SQL can modify data; use only the disposable fixtures for write acceptance.
+
+For repeatable tests of every remaining acceptance category, use the [Windows acceptance runbook](windows-acceptance.md). It maps existing/new automated coverage to exact native SQL/CSV tests and keeps the production TLS probe separate from mutating local fixtures.
 
 ## Windows acceptance report — 2026-11-30
 
@@ -17,6 +19,10 @@ The user reports the following workflows passed in the Windows desktop app:
 | Creating Accounts | Pass |
 
 This is user-reported native acceptance, separate from automated checks. The report does not specify engine-by-engine coverage or individual subcases. Keep remaining checks open for Apply Changes/conflicts, transactions, CSV rollback, recovery and settings persistence, profile import/export and Credential Manager details, and the styled application-close flow.
+
+Additional TLS evidence (2026-11-30): the production ops-dashboard PostgreSQL Test Connection passed with system-trusted certificate and hostname verification, resolving the saved credential inside Go. It retained no session and ran only authentication, ping, and version discovery. The user subsequently enabled verified TLS on the saved connection and confirmed a native desktop connection. No production write tests ran, and no production connection settings or certificates were added to the repository. This completes the named PostgreSQL trusted-certificate connection check, not all-engine TLS acceptance.
+
+Expanded automated coverage (2026-11-30): frontend build, Go unit tests, vet (including the opt-in test builds), all 43 Edge/model checks, and full integration passed on PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11. New live checks verify disconnect/shutdown during a slow query with an uncommitted insert, registry/session cleanup, and rollback through an independent connection, plus repeated CSV imports after atomic failure. A synthetic Windows credential entry round-tripped through the real OS adapter and was deleted. PostgreSQL certificate tests use a disposable loopback protocol fixture and child-process trust roots; they cover trusted success, untrusted CA, wrong host, expiration, and TLS refusal without OS trust changes. The [runbook](windows-acceptance.md) maps all acceptance areas to existing/new tests and exact native steps.
 
 ## Start
 

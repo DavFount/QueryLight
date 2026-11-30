@@ -22,7 +22,7 @@ To run just MariaDB, append `mariadb` to the up command. Images download on firs
 | Username | querylight | querylight | querylight |
 | Password | querylight-local-only | querylight-local-only | querylight-local-only |
 
-These are deliberately public, synthetic local test credentials, not saved user credentials. Root password is querylight-root-local-only; normal tests use the database-scoped querylight user. Ports bind only to loopback. Do not deploy this configuration publicly or reuse these passwords elsewhere. Verified TLS is a separate test task; this setup does not provision trusted certificates or prove TLS behavior.
+These are deliberately public, synthetic local test credentials, not saved user credentials. Root password is querylight-root-local-only; normal tests use the database-scoped querylight user. Ports bind only to loopback. Do not deploy this configuration publicly or reuse these passwords elsewhere. Compose does not provision trusted certificates. The application unit suite uses an isolated loopback PostgreSQL protocol server for certificate validation, and a separate opt-in livetls test performs Test Connection against an explicitly selected real endpoint. Neither installs trust roots in the OS. See the [acceptance runbook](windows-acceptance.md#k-trusted-tls-production-connection-probe-only).
 
 For port conflicts, set `$env:QUERYLIGHT_MARIADB_PORT = '23306'` or `$env:QUERYLIGHT_MYSQL_PORT = '23307'` before running Compose; keep the same overrides for subsequent commands. The PostgreSQL override is `QUERYLIGHT_POSTGRES_PORT`.
 
@@ -50,7 +50,7 @@ SELECT * FROM empty_table;
 SELECT SLEEP(15); -- later cancellation test; exit/interrupt as needed
 ```
 
-Fixtures cover NULL/empty text, signed and unsigned limits, exact decimal scale, fractional and zero dates, JSON, binary/bit values, Unicode, awkward identifiers, an empty table, 1000 rows, and a large cell. They do not yet constitute a full integration runner, wide-grid benchmark, invalid-text-byte matrix, permissions matrix, or TLS test suite. MySQL JSON may normalize its representation differently from MariaDB; preserve what the server returns.
+Fixtures cover NULL/empty text, signed and unsigned limits, exact decimal scale, fractional and zero dates, JSON, binary/bit values, Unicode, awkward identifiers, an empty table, 1000 rows, and a large cell. The tagged integration suite also checks row mutations/conflicts, transactions, CSV import rollback/repeat import, permissions, and disconnect/shutdown cleanup on all three engines. These checks do not replace native desktop acceptance or a wide-grid benchmark. MySQL JSON may normalize its representation differently from MariaDB; preserve what the server returns.
 
 ## PostgreSQL fixture
 
