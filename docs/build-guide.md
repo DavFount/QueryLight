@@ -226,14 +226,14 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Add versioned preferences for default SQL mode and keyed PostgreSQL page size. Tests verify defaults, restart persistence at the storage boundary, and preservation of files with unsupported versions.
 - [x] Add connection-scoped query history with a first-use disclosure, opt-out, retention limits, and clear. Go, browser, and both database fixture suites pass.
 - [x] Verify history records a submitted query and excludes a later query after opting out in the packaged macOS app (MySQL fixture, user screenshot, 2026-11-27).
-- [ ] Verify the History dialog and the relocated SQL recovery setting in the packaged desktop app.
+- [x] Verify the History dialog and relocated SQL recovery setting on Windows, including history opt-out and restoring unsent SQL after restart without execution (user-confirmed, 2026-11-30). Explicit native History clear remains a separate subcase.
 - [x] Add named saved queries with connection context, rename and delete, and explicit execution. Go storage tests, the PostgreSQL fixture, and browser checks pass.
 - [x] Verify native macOS save, Open SQL, explicit execution, connection isolation, and persistence after restart (user-confirmed, 2026-11-27).
 - [x] Add tab/disconnect/native-close guards for in-memory SQL and running work.
 - [x] Add opt-in recovery for unsaved SQL. Go tests cover bounded checkpoints and deletion. Browser tests cover opt-in, restart, restore without execution, and discard.
 - [x] Verify the packaged macOS app lists a recovered draft after restart and restores it without execution after reconnecting to the MySQL fixture (user screenshots, 2026-11-27).
 - [x] Verify that turning recovery off clears saved copies across a native macOS restart (user-confirmed, 2026-11-27).
-- [x] Replace native Yes/No close confirmation with a styled in-app dialog and Go-owned confirmation handshake; model/browser checks cover cancellation, safe focus, repeated requests, stale tokens, and errors. Real window lifecycle acceptance remains pending.
+- [x] Replace native Yes/No close confirmation with a styled in-app dialog and Go-owned confirmation handshake; model/browser checks cover cancellation, safe focus, repeated requests, stale tokens, and errors. Native Windows safe focus, Escape, blocked Apply shortcut, draft/CSV retention and confirmed exit passed (user-confirmed, 2026-11-30).
 - [ ] Verify no passwords or default SQL logging in settings/logs/history.
 
 ### PostgreSQL foundation
@@ -254,7 +254,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Add PostgreSQL schema and table creation in the explorer, with generated DDL review. Live fixtures verify table creation and schema permission feedback.
 - [x] Add supported PostgreSQL typed edits, row deletion with original-value checks, and transaction controls on dedicated SQL tabs. Live fixture tests verify conflicts, commit, rollback, and failed-transaction state.
 - [x] Verify schema and table creation, SQL review, Add row, row deletion, editor commit and rollback, SQL error handling, and pagination in the packaged macOS app (user-confirmed, 2026-11-28).
-- [ ] Verify that SQL mode and PostgreSQL preview page size persist through a native app restart. [Native workflow checks](testing-m1.md#postgresql-creation-row-drafts-transactions-and-pagination)
+- [x] Verify that SQL mode and PostgreSQL preview page size persist through a native Windows app restart (user-confirmed, 2026-11-30). [Native workflow checks](testing-m1.md#postgresql-creation-row-drafts-transactions-and-pagination)
 - [x] Verify table rename for PostgreSQL 17.12, MariaDB 11.4.12, and MySQL 8.4.11 using live fixtures and quoted identifiers. Browser tests cover DDL review, saved query editing, and explorer refresh.
 - [x] Verify table rename and the matching saved-query review prompt in the packaged macOS app (user-confirmed, 2026-11-29). [Native test steps](testing-m1.md#cross-engine-table-rename-and-saved-sql-review)
 - [x] Verify table deletion, exact-name confirmation, and foreign-key failure against the three disposable fixtures.
@@ -269,6 +269,12 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 
 ### Windows desktop acceptance — user report, 2026-11-30
+
+- [x] PostgreSQL CSV rollback on a line-3 duplicate name, followed by successful corrected import (user-confirmed with screenshots).
+- [x] PostgreSQL posts body Apply Changes and Ctrl+S, checked through an independent SQL tab (user-confirmed).
+- [x] SQL recovery, settings restart, styled close, history opt-out, saved-query restart/isolation, saved password reconnect and password-free profile sharing (user-confirmed exact seven-test sequence). Full platform/engine edge cases remain separate.
+- [x] MariaDB and MySQL rollback, explicit commit, and implicit DDL commit feedback with independently visible inserted rows (user-confirmed).
+- [x] PostgreSQL exact clipboard values and slow-query Cancel/Disconnect/reconnect without replay (user-confirmed).
 
 - [x] PostgreSQL queued post edit detects a competing SQL update, retains the draft, and supports discard/refresh (user-confirmed).
 - [x] PostgreSQL rollback removes an uncommitted insert; a separate editor cannot see it before commit (user-confirmed).
@@ -286,7 +292,7 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Permissions.
 - [x] Creating Accounts.
 
-These passes record the user's named Windows workflows. Engine-by-engine coverage and detailed subcases were not specified; they do not close separate checks for profile import/export, Credential Manager behavior, transaction controls, Apply Changes, CSV rollback, SQL recovery, or native exit. See [Windows acceptance report](testing-m1.md#windows-acceptance-report--2026-11-30).
+These passes record the original named workflows and subsequent exact PostgreSQL/MariaDB/MySQL tests. The original seven labels had no engine breakdown; later test scopes are recorded explicitly above. Advanced typed/NULL/insert/delete combinations, other-engine table conflicts/CSV rollback, explicit native history clear, and independent network-loss/unknown-commit cases remain separate. See [Windows acceptance report](testing-m1.md#windows-acceptance-report--2026-11-30).
 
 ### M3 and distribution
 
@@ -298,7 +304,8 @@ These passes record the user's named Windows workflows. Engine-by-engine coverag
 - [x] Verify that a simulated lost commit acknowledgement after a real commit reports uncertainty and blocks replay on both fixture engines.
 - [x] Smoke-test native Apply Changes on macOS against the local MariaDB fixture (user-confirmed, 2026-11-27).
 - [x] Verify the native macOS app reports a conflict and retains the draft in Review Changes after a competing MariaDB update (user screenshots, 2026-11-27).
-- [ ] Verify the native Apply Changes workflow on Windows.
+- [x] Verify native Windows PostgreSQL text Apply Changes/Ctrl+S with independent SQL verification (user-confirmed, 2026-11-30).
+- [ ] Verify remaining native Windows typed/NULL/insert/delete table-apply combinations and MariaDB/MySQL table-update conflicts.
 
 - [x] Implement explicit transactions on dedicated editor connections across all three engines. Live fixtures verify commit, rollback, and implicit DDL commit feedback.
 - [x] Verify the permissions checklist, account host detection, and sign-in with a newly created account in the packaged macOS app (user-confirmed, 2026-11-29).
@@ -311,8 +318,8 @@ These passes record the user's named Windows workflows. Engine-by-engine coverag
 - [ ] Complete license/name/release review before publishing.
 - [x] Verify bounded CSV parsing, column mapping, stored defaults and NULL, and line-specific transactional rollback on all three live database fixtures.
 - [x] Verify native MariaDB CSV import on macOS, including generated IDs, a quoted comma, and a blank field mapped to NULL (user-confirmed, 2026-11-29).
-- [x] Verify native Windows PostgreSQL CSV import into the mock user/posts tables (user-confirmed, 2026-11-30). Separate rollback and repeat-import acceptance remains open.
-- [ ] Verify native CSV rollback and repeat import on PostgreSQL and MySQL. [CSV smoke test](testing-m1.md#csv-import-into-an-existing-table)
+- [x] Verify native Windows PostgreSQL CSV import into mock users/posts, rollback on a duplicate unique name, and corrected repeat import (user-confirmed with screenshots, 2026-11-30).
+- [ ] Verify native CSV rollback and repeat import on MariaDB/MySQL. [CSV smoke test](testing-m1.md#csv-import-into-an-existing-table)
 - [ ] Implement the [full database manager milestones](milestones.md#full-database-client-and-manager) for object management, SQL workflows, data transfer, backup and restore, and operational tools.
 - [ ] Add SSH tunneling and verify it with the [isolated Compose gateway fixture](milestones.md#later-ssh-fixture).
 - [ ] Reassess tray behavior only through separately agreed scope.

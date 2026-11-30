@@ -2,6 +2,12 @@
 
 Use this with [the main test checklist](testing-m1.md). Record the date, executable/commit, engine/version, and actual result for each case. A browser mock pass, a live driver pass, and a native WebView2 pass are different evidence. The existing seven user-reported Windows passes remain recorded separately.
 
+## Native follow-up results — 2026-11-30
+
+The user confirmed all seven numbered chat tests passed: PostgreSQL CSV duplicate-name rollback and corrected import; posts body Apply Changes and Ctrl+S verified from a separate SQL tab; SQL recovery/default mode/page-size restart; styled close focus/Escape/draft preservation/blocked Apply/CSV retention/exit; history opt-out, saved-query restart/isolation and connection/password-free sharing; MariaDB/MySQL rollback/commit/implicit DDL commit; PostgreSQL exact clipboard values and slow-query Cancel/Disconnect/reconnect without replay. Screenshots corroborate the CSV error/corrected rows, styled close and history enabled/disabled states.
+
+This closes those exact native cases, not every broader A–J subcase. Still open on Windows: additional NULL/typed/insert/delete apply combinations, MariaDB/MySQL queued-update conflict and CSV rollback/retry, explicit history clearing, and independent network-loss/unknown-commit acceptance. Existing automated coverage remains separate.
+
 ## Automated coverage and commands
 
 Recorded 2026-11-30: frontend typecheck/build, Go unit tests, vet including integration/livetls/nativeacceptance paths, all 43 Edge/model checks, and the complete local live suite passed. Recorded server versions: PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1), MariaDB 11.4.12-MariaDB-ubu2404, MySQL 8.4.11. The native Windows vault test passed and removed its synthetic item. Production PostgreSQL verified Test Connection passed separately, followed by user-confirmed native connection. Full native cases A–J remain open unless separately recorded in the main checklist; automated coverage does not check them off.
@@ -113,7 +119,7 @@ Expect implicit-commit feedback and no open transaction. A separate SQL tab must
 
 ## D. CSV success, repeated import, and rollback
 
-Native Windows PostgreSQL import into the user's mock user/posts tables passed (user-confirmed, 2026-11-30). This records the successful import path; the failure/rollback/repeat cases below and native import on the other engines remain separate checks.
+Native Windows PostgreSQL import into the user's mock users/posts tables passed, followed by a line-3 duplicate-name failure that rolled back both rows and a corrected import that added the expected two rows (user-confirmed with screenshots, 2026-11-30). Native MariaDB/MySQL rollback/repeat acceptance remains separate.
 
 Save the following as a local UTF-8 CSV, then Import CSV into the acceptance table. Map label to label, note to note, and quantity to quantity. Use the explicit NULL rule for an empty note.
 
