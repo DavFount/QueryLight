@@ -126,6 +126,7 @@ type InsertDraft struct {
 }
 
 type ApplyRequest struct {
+	csvLines     []int
 	Deletes      []int         `json:"deletes"`
 	Inserts      []InsertDraft `json:"inserts"`
 	InspectionID string        `json:"inspectionID"`

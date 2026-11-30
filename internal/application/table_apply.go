@@ -49,8 +49,12 @@ type columnUpdate struct {
 }
 
 func (s *Service) StartApply(req ApplyRequest) ActionReply {
-	if len(req.Changes)+len(req.Inserts)+len(req.Deletes) == 0 || len(req.Deletes) > maxDraftChanges || len(req.Changes) > maxDraftChanges || len(req.Inserts) > 32 {
-		return ActionReply{Error: failure("validation", "Apply supports up to 256 changed cells and 32 new rows.")}
+	maxInserts := 32
+	if len(req.csvLines) > 0 {
+		maxInserts = maxCSVRows
+	}
+	if len(req.Changes)+len(req.Inserts)+len(req.Deletes) == 0 || len(req.Deletes) > maxDraftChanges || len(req.Changes) > maxDraftChanges || len(req.Inserts) > maxInserts {
+		return ActionReply{Error: failure("validation", fmt.Sprintf("Apply supports up to 256 changed cells and %d new rows.", maxInserts))}
 	}
 	total := 0
 	for _, change := range req.Changes {
@@ -190,9 +194,9 @@ func applyDrafts(ctx context.Context, db *sql.DB, target inspectionTarget, snaps
 			return nil, err
 		}
 	}
-	for _, row := range req.Inserts {
+	for index, row := range req.Inserts {
 		if err := insertMySQLRow(ctx, tx, table, current, row); err != nil {
-			return nil, err
+			return nil, csvApplyError(req, index, err)
 		}
 	}
 	for _, row := range batch {

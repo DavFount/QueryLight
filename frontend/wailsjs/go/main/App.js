@@ -18,6 +18,10 @@ export function CheckpointSQL(arg1, arg2) {
   return window['go']['main']['App']['CheckpointSQL'](arg1, arg2);
 }
 
+export function ChooseCSVImport(arg1) {
+  return window['go']['main']['App']['ChooseCSVImport'](arg1);
+}
+
 export function ClearHistory(arg1) {
   return window['go']['main']['App']['ClearHistory'](arg1);
 }
@@ -106,6 +110,10 @@ export function PreviewAccess(arg1) {
   return window['go']['main']['App']['PreviewAccess'](arg1);
 }
 
+export function PreviewCSVImport(arg1) {
+  return window['go']['main']['App']['PreviewCSVImport'](arg1);
+}
+
 export function PreviewCreateObject(arg1) {
   return window['go']['main']['App']['PreviewCreateObject'](arg1);
 }
@@ -120,6 +128,10 @@ export function PreviewTableDrop(arg1) {
 
 export function PreviewTableRename(arg1) {
   return window['go']['main']['App']['PreviewTableRename'](arg1);
+}
+
+export function ReleaseCSVSource(arg1) {
+  return window['go']['main']['App']['ReleaseCSVSource'](arg1);
 }
 
 export function ReleaseOperation(arg1) {
@@ -156,6 +168,10 @@ export function StartAccess(arg1) {
 
 export function StartApply(arg1) {
   return window['go']['main']['App']['StartApply'](arg1);
+}
+
+export function StartCSVImport(arg1) {
+  return window['go']['main']['App']['StartCSVImport'](arg1);
 }
 
 export function StartCreateObject(arg1) {

@@ -191,9 +191,9 @@ func applyPostgresDrafts(ctx context.Context, db *sql.DB, target inspectionTarge
 			return nil, err
 		}
 	}
-	for _, row := range request.Inserts {
+	for index, row := range request.Inserts {
 		if err := insertPostgresRow(ctx, tx, target, current, row); err != nil {
-			return nil, err
+			return nil, csvApplyError(request, index, err)
 		}
 	}
 	// Check deferred constraints and fire queued constraint triggers before

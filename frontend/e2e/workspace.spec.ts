@@ -87,6 +87,13 @@ async function bridge(page: Page) {
           `GRANT ${request.privileges.join(', ')} ON ${request.schema}.* TO ${request.role}`, error: null,
       }),
       StartAccess: async () => start(rows(0)),
+      ChooseCSVImport: async () => ({ token: 'csv-fixture', name: 'fixture.csv', cancelled: false, error: null }),
+      PreviewCSVImport: async () => ({ headers: ['label'], sample: [{ line: 2, values: ['one'] }, { line: 3, values: [''] }], rowCount: 2, error: null }),
+      StartCSVImport: async (request: any) => {
+        ;(window as any).__csvImport = request
+        return start({ ...rows(0), affectedRows: '2' })
+      },
+      ReleaseCSVSource: async () => {},
       PreviewTableDrop: async (request: any) => ({
         sql: `DROP TABLE \`${request.schema}\`.\`${request.table}\``, error: null,
       }),
@@ -960,4 +967,23 @@ test('manages an editor transaction, reviews a column change and redacts account
   await expect(access).not.toContainText('fixture-secret')
   await access.getByRole('button', { name: 'Apply change' }).click()
   await expect(access).toHaveCount(0)
+})
+
+test('previews, maps and explicitly imports a CSV file', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: '▦ editable_samples', exact: true }).click()
+  await page.getByRole('button', { name: 'Import CSV', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import CSV' })
+  await dialog.getByRole('button', { name: 'Choose CSV' }).click()
+  await expect(dialog.getByRole('table', { name: 'CSV preview' })).toContainText('one')
+  await expect(dialog.getByRole('combobox', { name: 'Map CSV column 1' })).toHaveValue('label')
+  await dialog.getByRole('combobox', { name: 'Empty field rule for CSV column 1' }).selectOption('null')
+  await dialog.getByRole('button', { name: 'Review import' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Insert 2 rows' })).toBeVisible()
+  expect(await page.evaluate(() => (window as any).__csvImport)).toBeUndefined()
+  await dialog.getByRole('button', { name: 'Import rows' }).click()
+  await expect(page.getByText('Imported 2 rows.')).toBeVisible()
+  expect(await page.evaluate(() => (window as any).__csvImport.mappings)).toEqual([
+    { source: 0, column: 'label', empty: 'null' },
+  ])
 })

@@ -261,3 +261,11 @@ Use a disposable fixture. Table deletion permanently removes the table and its d
 4. Add a numeric check from the Structure form and verify it appears under **Keys and constraints**. Use **Add foreign key** on a disposable child table to reference a compatible key on its parent. Confirm both definitions appear in Structure. Repeat on each engine.
 
 On MariaDB and MySQL, first try referencing an integer primary key from a disposable TEXT column and verify the review identifies the incompatible types. Change the child column to the matching integer type and signedness, then retry. Existing child values must reference valid parent rows.
+
+## CSV import into an existing table
+
+1. On a disposable fixture, create a table with an auto-generated integer primary key, a unique text column named `label`, and a nullable text column named `note` with a literal default.
+2. Open the table’s **Data** view and choose **Import CSV**. Select a UTF-8 file with the header `label,note` and two data rows such as `first,hello` and `second,`. Verify the preview, then map both columns and choose how the blank `note` should be interpreted. Leave the key unmapped.
+3. Click **Review import**, verify the row count and empty-field handling, then apply. Check the generated IDs and stored values. Repeat with fresh labels and the other empty-field choices to verify NULL, empty text, and the server default remain distinct.
+4. Import another file with a fresh label on line 2 and a duplicate unique label on line 3. Verify Querylight reports the failing CSV line and neither row is added.
+5. Repeat on PostgreSQL, MariaDB, and MySQL. MariaDB and MySQL previews require a primary-keyed InnoDB table. This version supports comma, semicolon, or tab delimiters and up to 1,000 rows and 1 MiB per source file or mapped batch.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import CSVImport from './components/CSVImport.vue'
 import ResultsGrid from './components/ResultsGrid.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import AccessManager from './components/AccessManager.vue'
@@ -140,6 +141,18 @@ function queueDraft(w: Workspace, tab: Tab, row: number, col: number, text: stri
   } catch (error) { w.error = message(error) }
 }
 const addingRow = ref<Tab>()
+const importing = ref<{ workspace: Workspace; tab: Tab }>()
+function completeCSVImport(count: string) {
+  const target = importing.value
+  importing.value = undefined
+  if (!target) return
+  target.tab.applyNotice = `Imported ${count} ${count === '1' ? 'row' : 'rows'}.`
+  void run(target.workspace, target.tab)
+}
+function checkCSVOutcome() {
+  if (importing.value) importing.value.tab.inspectionReady = false
+}
+
 const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
 const renaming = ref<{ workspace: Workspace; tab: Tab }>()
 const accessWorkspace = ref<Workspace>()
@@ -1311,6 +1324,9 @@ onBeforeUnmount(() => {
             ><span>{{ (activeTab.result?.table?.editCandidate || activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? ((activeTab.result?.table?.insertCandidate || activeTab.result?.table?.deleteCandidate) ? 'Queue changes, then apply them together.' : 'Queue text changes, then apply them together.') : activeTab.result?.table?.readOnlyReason || 'Read-only preview · checking table metadata.' }}</span
             ><button v-if="activeTab.result?.table?.insertCandidate" :disabled="!activeTab.inspectionReady || activeTab.busy || activeTab.error?.outcomeUnknown"
               @click="addingRow = activeTab">Add row</button
+            ><button v-if="activeTab.result?.table?.insertCandidate"
+              :disabled="!activeTab.inspectionReady || activeTab.busy || Boolean(pendingDraftRows(activeTab)) || activeTab.error?.outcomeUnknown"
+              @click="importing = { workspace, tab: activeTab }">Import CSV</button
             ><button v-if="activeTab.result"
               :aria-expanded="Boolean(activeTab.filtersOpen)" :disabled="activeTab.busy"
               @click="activeTab.filtersOpen = !activeTab.filtersOpen">
@@ -1437,6 +1453,9 @@ onBeforeUnmount(() => {
     <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
       @close="renaming = undefined" @renamed="completeRename" @uncertain="checkRenameOutcome" />
     <CreateObject v-if="creating" :connectionID="creating.workspace.connection.id" :engine="creating.workspace.connection.engine ?? 'mysql'" :database="creating.workspace.connection.database" :schema="creating.workspace.schema" :kind="creating.kind" @close="creating = undefined" @created="createdObject" />
+    <CSVImport v-if="importing?.tab.result?.table && importing.tab.table" :inspection-i-d="importing.tab.operation"
+      :schema="importing.tab.schema" :table="importing.tab.table" :metadata="importing.tab.result.table"
+      @close="importing = undefined" @imported="completeCSVImport" @uncertain="checkCSVOutcome" />
     <InsertRow v-if="addingRow?.result?.table" :table="addingRow.result.table" @close="addingRow = undefined" @queue="queueInsert" />
     <DraftReview v-if="reviewing?.result" :drafts="reviewing.drafts" :inserts="reviewing.inserts" :deletes="reviewing.deletes" :result="reviewing.result" @close="reviewing = undefined" />
   </div>

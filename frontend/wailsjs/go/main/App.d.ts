@@ -10,6 +10,8 @@ export function CheckAccess(arg1:application.AccessRequest):Promise<application.
 
 export function CheckpointSQL(arg1:string,arg2:application.SQLDraft):Promise<application.ActionReply>;
 
+export function ChooseCSVImport(arg1:string):Promise<application.CSVSourceReply>;
+
 export function ClearHistory(arg1:string):Promise<application.HistoryReply>;
 
 export function CloseEditor(arg1:string):Promise<application.ActionReply>;
@@ -54,6 +56,8 @@ export function OpenEditor(arg1:string,arg2:string):Promise<application.ActionRe
 
 export function PreviewAccess(arg1:application.AccessRequest):Promise<application.CreatePreview>;
 
+export function PreviewCSVImport(arg1:application.CSVImportRequest):Promise<application.CSVPreviewReply>;
+
 export function PreviewCreateObject(arg1:application.CreateObjectRequest):Promise<application.CreatePreview>;
 
 export function PreviewTableDesign(arg1:application.TableDesignRequest):Promise<application.CreatePreview>;
@@ -61,6 +65,8 @@ export function PreviewTableDesign(arg1:application.TableDesignRequest):Promise<
 export function PreviewTableDrop(arg1:application.DropTableRequest):Promise<application.CreatePreview>;
 
 export function PreviewTableRename(arg1:application.RenameTableRequest):Promise<application.CreatePreview>;
+
+export function ReleaseCSVSource(arg1:string):Promise<void>;
 
 export function ReleaseOperation(arg1:string):Promise<application.ActionReply>;
 
@@ -79,6 +85,8 @@ export function SetRecoveryEnabled(arg1:boolean):Promise<application.RecoveryRep
 export function StartAccess(arg1:application.AccessRequest):Promise<application.ActionReply>;
 
 export function StartApply(arg1:application.ApplyRequest):Promise<application.ActionReply>;
+
+export function StartCSVImport(arg1:application.CSVImportRequest):Promise<application.ActionReply>;
 
 export function StartCreateObject(arg1:application.CreateObjectRequest):Promise<application.ActionReply>;
 

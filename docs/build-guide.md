@@ -288,6 +288,9 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Decide versioning, metadata, installer, signing, and release update policy.
 - [ ] Validate artifacts on a separate Windows environment with WebView2.
 - [ ] Complete license/name/release review before publishing.
+- [x] Verify bounded CSV parsing, column mapping, stored defaults and NULL, and line-specific transactional rollback on all three live database fixtures.
+- [x] Verify native MariaDB CSV import on macOS, including generated IDs, a quoted comma, and a blank field mapped to NULL (user-confirmed, 2026-11-29).
+- [ ] Verify native CSV rollback and repeat import on PostgreSQL and MySQL. [CSV smoke test](testing-m1.md#csv-import-into-an-existing-table)
 - [ ] Implement the [full database manager milestones](milestones.md#full-database-client-and-manager) for object management, SQL workflows, data transfer, backup and restore, and operational tools.
 - [ ] Add SSH tunneling and verify it with the [isolated Compose gateway fixture](milestones.md#later-ssh-fixture).
 - [ ] Reassess tray behavior only through separately agreed scope.

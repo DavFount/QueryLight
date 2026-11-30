@@ -59,6 +59,7 @@ type operation struct {
 	applyLocked       bool
 }
 type Service struct {
+	csvImport    *csvSource
 	mu           sync.Mutex
 	ctx          context.Context
 	cancel       context.CancelFunc
