@@ -68,7 +68,7 @@ Table rename uses reviewed DDL and refreshes the explorer and open table tab. Af
 Server-side filters, sorting, and keyed pagination are implemented on all three engines. [Native browsing test steps](testing-m1.md#cross-engine-table-browsing)
 
 - Verify the newly implemented MariaDB and MySQL editor transaction controls and implicit-commit feedback in the desktop app.
-- Add database creation for MariaDB and MySQL, corresponding to PostgreSQL schema creation within a connected database. Add PostgreSQL database creation as a separate administrator action.
+- Reviewed database creation is implemented for MariaDB/MySQL and as a separate PostgreSQL administrator action. It preserves current sessions and uses explicit connection setup for a new PostgreSQL database. Native desktop acceptance remains pending; owner/encoding/template options and database alteration/deletion remain later scope. [Database creation tests](testing-m1.md#database-creation)
 - Track feature availability per engine as the table designer, account tools, and administration workflows land.
 
 ## Permissions and account management

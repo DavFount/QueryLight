@@ -296,6 +296,10 @@ These passes record the original named workflows and subsequent exact PostgreSQL
 
 ### M3 and distribution
 
+- [x] Implement reviewed database creation across PostgreSQL, MariaDB, and MySQL with exact-name confirmation, dedicated non-editor execution, permission/duplicate feedback, unknown-outcome inspection, and explicit PostgreSQL connection setup. Go unit/live tests pass on the three fixture engines (2026-11-30).
+- [ ] Verify the new database-creation workflow in the native Windows/macOS app. [Manual steps](testing-m1.md#database-creation)
+- [ ] Add advanced database options and reviewed database configuration/deletion under separately agreed scope.
+
 - [x] Add bounded table identity/column metadata and structural candidate reasons; unit rules and keyed/keyless metadata checks passed on both fixture engines (2026-10-15). This does not enable editing or validate write privileges.
 - [x] Define the connection/explorer/editor UX and queued editing design in [ui-design.md](ui-design.md).
 - [x] Implement bounded local text/NULL drafts, change indicators, pending row counts, review/discard, and navigation guards. Model/browser regressions pass; native draft acceptance pending.

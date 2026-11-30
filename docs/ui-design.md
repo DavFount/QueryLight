@@ -8,6 +8,8 @@ Start with a compact connection list and a connection form: name, host, port, us
 
 ## Connected workspace
 
+The explorer's New database action opens a separate server-targeted dialog on every engine. Show the connection name/address and engine-specific permission requirement. Collect only a database name in this slice; server defaults are used. Review the Go-generated CREATE DATABASE and require exact-name retyping before the explicit Create database action. Disable table Apply shortcuts while the dialog is open. Keep progress, cancellation, known server errors, and uncertain creation distinct; uncertainty blocks replay and offers Check database without implying ownership or success. MySQL/MariaDB refresh the Database selector without moving existing tabs. PostgreSQL preserves the current workspace and offers Set up connection with server/TLS/new database prefilled and empty credentials; connect/save remain explicit. Advanced owner/encoding/template controls remain later scope.
+
 Keep one clear workspace per active connection, with its name and selected schema always visible. Preserve connection-specific tabs when switching without mixing their results or pending changes.
 
 ```text
@@ -76,3 +78,5 @@ M1 delivers the connection manager, workspace shell, explorer, read-only table g
 - [ ] Test batch rollback, constraints, concurrent edits, stale schema, and unknown commit outcomes on both engines.
 - [ ] Guard navigation and preserve drafts after errors without automatic replay.
 - [ ] Keep manual SQL execution and explicit transaction commit distinct from draft application.
+
+Database creation dialogs separate labeled Connection/Server details from an amber Required permission note. Review shows the exact confirmation name beside the input; errors appear in a bordered alert above actions. A confirmed duplicate disables creation and offers Choose another name, preserving the proposed name while clearing confirmation for a fresh review.

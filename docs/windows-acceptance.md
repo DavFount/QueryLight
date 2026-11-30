@@ -194,6 +194,10 @@ try {
 
 Alternatively, set QUERYLIGHT_TLS_ENGINE (postgresql or mysql), HOST, PORT, USER, DATABASE, and PASSWORD locally using the QUERYLIGHT_TLS_ prefix. Never put a real password in a command argument, committed file, or chat. The test forces verified TLS and retains no session; without configuration it skips. The livetls tag is separate from the mutating integration suite. For normal app connections, enable Use verified TLS in the saved profile too. Trusted live MariaDB/MySQL TLS remains a separate check.
 
+## L. Database creation
+
+Follow the [database creation native test](testing-m1.md#database-creation) on each local engine. This is new development after the seven passed chat-test groups and needs its own native acceptance result. It requires a local administrator connection for the successful path and exact-name confirmation after SQL review. Check the PostgreSQL explicit new-connection handoff, MariaDB/MySQL explorer refresh, unchanged older editor transactions, duplicate and permission feedback, and the blocked Apply shortcut while the dialog is open. The first version uses server defaults; advanced owner/encoding/template settings and database deletion/configuration remain later work.
+
 ## Cleanup and result recording
 
 After all checks, discard remaining drafts and close test transactions. Drop only the fresh acceptance tables you created, using separately reviewed statements. Delete only the synthetic CSV files, test saved-query/profile copies, and recovery/history entries for the fixtures. Keep existing fixture and users/posts data.

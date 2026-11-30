@@ -8,6 +8,7 @@ import TableStructure from './components/TableStructure.vue'
 import DropTable from './components/DropTable.vue'
 import RenameTable from './components/RenameTable.vue'
 import CreateObject from './components/CreateObject.vue'
+import CreateDatabase from './components/CreateDatabase.vue'
 import InsertRow from './components/InsertRow.vue'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import DraftReview from './components/DraftReview.vue'
@@ -177,6 +178,27 @@ function checkCSVOutcome() {
 }
 
 const creating = ref<{ workspace: Workspace; kind: 'schema' | 'table' }>()
+const databaseWorkspace = ref<Workspace>()
+function databaseCreated() {
+  const w = databaseWorkspace.value
+  if (w && workspaces.includes(w) && w.connection.engine !== 'postgresql') void loadSchemas(w)
+}
+function setupDatabaseConnection(name: string) {
+  const w = databaseWorkspace.value
+  if (!w) return
+  const separator = w.connection.address.lastIndexOf(':')
+  Object.assign(form, {
+    name: `${w.connection.name} / ${name}`.slice(0, 100),
+    engine: w.connection.engine ?? 'mysql', host: w.connection.address.slice(0, separator).replace(/^\[|\]$/g, ''),
+    port: Number(w.connection.address.slice(separator + 1)), user: '', password: '', database: name, tls: w.connection.tls,
+  })
+  profileID.value = ''
+  rememberPassword.value = false
+  connectionError.value = ''
+  connectionSuccess.value = 'Enter credentials to connect to the new database. Your existing workspace is still open.'
+  databaseWorkspace.value = undefined
+  manager.value = true
+}
 const renaming = ref<{ workspace: Workspace; tab: Tab }>()
 const accessWorkspace = ref<Workspace>()
 function refreshAfterDesign(owner: Workspace, tab: Tab) {
@@ -935,7 +957,7 @@ function acceptConfirm() {
 function keydown(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
-    if (!closeToken.value && !closing.value && !event.repeat && !event.isComposing && !confirm.value && !reviewing.value &&
+    if (!databaseWorkspace.value && !closeToken.value && !closing.value && !event.repeat && !event.isComposing && !confirm.value && !reviewing.value &&
         !manager.value && workspace.value && activeTab.value)
       void applyDrafts(workspace.value, activeTab.value)
   }
@@ -1147,6 +1169,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="create-actions">
+          <button :disabled="workspace.metadataBusy || disconnecting" @click="databaseWorkspace = workspace">New database</button>
           <button v-if="workspace.connection.engine === 'postgresql'" :disabled="workspace.metadataBusy || disconnecting" @click="creating = { workspace, kind: 'schema' }">New schema</button>
           <button :disabled="workspace.metadataBusy || disconnecting || !workspace.schema" @click="creating = { workspace, kind: 'table' }">New table</button>
           <button :disabled="disconnecting" @click="accessWorkspace = workspace">Permissions</button>
@@ -1485,6 +1508,7 @@ onBeforeUnmount(() => {
     <RenameTable v-if="renaming && renaming.tab.table" :connectionID="renaming.workspace.connection.id" :engine="renaming.workspace.connection.engine ?? 'mysql'" :schema="renaming.tab.schema" :table="renaming.tab.table"
       @close="renaming = undefined" @renamed="completeRename" @uncertain="checkRenameOutcome" />
     <CreateObject v-if="creating" :connectionID="creating.workspace.connection.id" :engine="creating.workspace.connection.engine ?? 'mysql'" :database="creating.workspace.connection.database" :schema="creating.workspace.schema" :kind="creating.kind" @close="creating = undefined" @created="createdObject" />
+    <CreateDatabase v-if="databaseWorkspace" :connection="databaseWorkspace.connection" @close="databaseWorkspace = undefined" @created="databaseCreated" @connect="setupDatabaseConnection" />
     <CSVImport v-if="importing?.tab.result?.table && importing.tab.table" :inspection-i-d="importing.tab.operation"
       :schema="importing.tab.schema" :table="importing.tab.table" :metadata="importing.tab.result.table"
       @close="importing = undefined" @imported="completeCSVImport" @uncertain="checkCSVOutcome" />

@@ -1,5 +1,7 @@
 # Decisions
 
+Database creation (2026-11-30): provide a separate reviewed action on all three engines, with exact-name confirmation and engine-native identifier quoting. Use server defaults and the current account; let the server enforce CREATE/CREATEDB rather than granting privileges automatically. Run outside editor transactions on a dedicated connection and never replay uncertain outcomes. Preserve MySQL/MariaDB tabs and refresh their database list; PostgreSQL opens a fresh credential form only after an explicit Set up connection action. No automatic reconnect or profile overwrite.
+
 PostgreSQL daily workflows (2026-11-28): accept structured schema and table definitions, then show the Go-generated SQL before applying it. Apply queued inserts, typed changes, and original-value-checked deletes in a single batch. Use PostgreSQL session status for explicit editor transaction controls. Paginate keyed previews with bounded offsets and a complete key tie-breaker. Store default SQL mode and preview size in versioned local preferences.
 
 PostgreSQL transactional updates (2026-11-27): enable text and NULL drafts on eligible ordinary primary-keyed tables. Check PostgreSQL column permissions and original values, bind typed keys, and verify the final stored bytes before committing. Retain drafts on conflicts and uncertain commits. Defer row insertion and deletion.

@@ -12,4 +12,6 @@ Text/NULL drafts on eligible MariaDB, MySQL, and PostgreSQL tables support revie
 
 The management roadmap covers table and row operations across all three engines, including every column type the connected server supports. Permissions and account management start with PostgreSQL so teams can create a schema and grant teammates the right access from the same workspace. MariaDB and MySQL follow with their own account and privilege workflows. The target is to complete routine database workflows in the desktop app, including operations that use engine-native utilities underneath. See [milestones](milestones.md).
 
+Reviewed database creation is available on all three engines. Users review generated SQL and retype the database name; PostgreSQL requires an authorized administrator connection and separate connection setup for the new database. Existing workspaces and editor transactions remain unchanged. Advanced database options and database deletion/configuration are later work.
+
 Recommendation: no tray behavior initially. Minimize goes to the taskbar; closing releases sessions and exits. Add a close guard for unsaved SQL/running work/open transactions when those features exist. An opt-in tray needs an intentional background workflow first.

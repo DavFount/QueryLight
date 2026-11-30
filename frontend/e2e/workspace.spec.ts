@@ -9,6 +9,7 @@ async function bridge(page: Page) {
     const editors = new Map<string, string>()
     const transactions = new Map<string, string>()
     const postgresConnections = new Set<string>()
+    const createdDatabases = new Set<string>()
     const tableNames = ['grid_rows', 'value_samples', 'empty_table', 'wide_table', 'large_cells', 'editable_samples']
     const savedLabels = new Map<number, string>()
     const profiles = new Map<string, any>()
@@ -65,6 +66,30 @@ async function bridge(page: Page) {
     }
     const history = { enabled: true, notice: true, entries: [] as any[], error: null }
     const App = {
+      PreviewCreateDatabase: async (request: any) => ({ sql: postgresConnections.has(request.connectionID)
+        ? 'CREATE DATABASE "' + request.name.replaceAll('"', '""') + '"'
+        : 'CREATE DATABASE `' + request.name.replaceAll('`', '``') + '`', error: null }),
+      StartCreateDatabase: async (request: any) => {
+        const state = window as any
+        state.__databaseCreates = (state.__databaseCreates ?? 0) + 1
+        state.__databaseRequest = request
+        const reply = start(rows(0))
+        if (request.confirmation !== request.name) throw new Error('Missing database confirmation')
+        const outcome = state.__databaseOutcome
+        if (outcome) {
+          if (outcome === 'unknown') createdDatabases.add(request.name)
+          operations.set(reply.id, { id: reply.id, status: 'failed', error: {
+            code: outcome === 'unknown' ? 'database_create_unknown' : outcome,
+            message: outcome === 'permission' ? 'Creating a PostgreSQL database requires CREATEDB or superuser rights.' : 'A database with this name already exists.',
+            outcomeUnknown: outcome === 'unknown',
+          } })
+        } else createdDatabases.add(request.name)
+        return reply
+      },
+      CheckDatabase: async (request: any) => {
+        ;(window as any).__databaseChecks = ((window as any).__databaseChecks ?? 0) + 1
+        return { exists: createdDatabases.has(request.name), error: null }
+      },
       ListSavedQueries: async () => ({ queries: loadSavedQueries(), error: null }),
       SaveQuery: async ({ editorID, name, sql, mode }: any) => storeSavedQueries([
         ...loadSavedQueries(), { id: `saved-${++next}`, name, sql, mode, schema: editors.get(editorID) },
@@ -207,7 +232,7 @@ async function bridge(page: Page) {
       },
       Disconnect: async () => ({ error: null }),
       ListSchemas: async (id: string) => ({
-        schemas: postgresConnections.has(id) ? ['public', 'Odd Schema'] : ['information_schema', 'querylight_test'],
+        schemas: postgresConnections.has(id) ? ['public', 'Odd Schema'] : ['information_schema', 'querylight_test', ...createdDatabases],
         tables: [],
         error: null,
       }),
@@ -1197,4 +1222,103 @@ test('disconnect during a slow query settles the workspace without replay on rec
   await expect(page.getByRole('tab', { name: /SQL 2/ })).toBeVisible()
   expect(await page.evaluate(() => (window as any).__executions)).toBe(1)
   await expect(page.getByRole('button', { name: /▶ Run/ })).toBeEnabled()
+})
+
+for (const preset of ['PostgreSQL :15432', 'MariaDB :13306', 'MySQL :13307']) {
+  test(`reviews and creates a database with explicit context handoff on ${preset}`, async ({ page }) => {
+    await page.getByRole('button', { name: preset, exact: true }).click()
+    await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+    await page.getByRole('button', { name: 'Begin', exact: true }).click()
+    await expect(page.getByText('Transaction open', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'New database', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Create database', exact: true })
+    if (preset.startsWith('PostgreSQL')) await expect(dialog.locator('.permission-note')).toContainText('CREATEDB')
+    await dialog.getByLabel('Database name', { exact: true }).fill('qa_new_database')
+    await dialog.getByRole('button', { name: 'Review SQL', exact: true }).click()
+    await expect(dialog.locator('pre')).toContainText('CREATE DATABASE')
+    expect(await page.evaluate(() => (window as any).__databaseCreates ?? 0)).toBe(0)
+    const create = dialog.getByRole('button', { name: 'Create database', exact: true })
+    await expect(create).toBeDisabled()
+    await dialog.getByLabel('Type database name to confirm').fill('QA_NEW_DATABASE')
+    await expect(create).toBeDisabled()
+    await dialog.getByLabel('Type database name to confirm').fill('qa_new_database')
+    if (preset.startsWith('PostgreSQL')) await page.screenshot({ path: 'test-results/database-creation-review.png', fullPage: true })
+    await create.click()
+    await expect(dialog.getByRole('status')).toContainText('Database qa_new_database created.')
+    expect(await page.evaluate(() => (window as any).__databaseCreates)).toBe(1)
+    if (preset.startsWith('PostgreSQL')) {
+      await dialog.getByRole('button', { name: 'Set up connection' }).click()
+      await expect(page.getByLabel('Database name', { exact: true })).toHaveValue('qa_new_database')
+      await expect(page.getByLabel('Host', { exact: true })).toHaveValue('127.0.0.1')
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+      await page.getByRole('button', { name: 'Back to workspace', exact: true }).click()
+      await expect(page.locator('.context-bar')).toContainText('querylight_test')
+    } else {
+      await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+      await expect(page.getByRole('combobox', { name: 'Database', exact: true })).toHaveValue('querylight_test')
+      await expect(page.getByRole('combobox', { name: 'Database', exact: true }).getByRole('option', { name: 'qa_new_database', exact: true })).toHaveCount(1)
+    }
+    await expect(page.getByText('Transaction open', { exact: true })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /SQL 1/ })).toBeVisible()
+  })
+}
+
+test('database creation surfaces permissions and duplicates while retaining review', async ({ page }) => {
+  await page.getByRole('button', { name: 'PostgreSQL :15432', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect →', exact: true }).click()
+  await page.getByRole('button', { name: 'New database', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create database', exact: true })
+  await dialog.getByLabel('Database name', { exact: true }).fill('qa_denied')
+  await dialog.getByRole('button', { name: 'Review SQL', exact: true }).click()
+  await dialog.getByLabel('Type database name to confirm').fill('qa_denied')
+  await page.evaluate(() => { (window as any).__databaseOutcome = 'permission' })
+  await dialog.getByRole('button', { name: 'Create database', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('CREATEDB')
+  await expect(dialog.locator('pre')).toContainText('qa_denied')
+  await page.evaluate(() => { (window as any).__databaseOutcome = 'exists' })
+  await dialog.getByRole('button', { name: 'Create database', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('already exists')
+  await expect(dialog.getByRole('alert')).toContainText('Database name already in use')
+  await expect(dialog.getByRole('button', { name: 'Create database', exact: true })).toBeDisabled()
+  await page.screenshot({ path: 'test-results/database-creation-duplicate.png', fullPage: true })
+  await dialog.getByRole('button', { name: 'Choose another name', exact: true }).click()
+  await expect(dialog.getByLabel('Database name', { exact: true })).toHaveValue('qa_denied')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await dialog.getByLabel('Database name', { exact: true }).fill('qa_available')
+  await dialog.getByRole('button', { name: 'Review SQL', exact: true }).click()
+  await expect(dialog.getByLabel('Type database name to confirm')).toHaveValue('')
+  await expect(dialog.getByRole('button', { name: 'Create database', exact: true })).toBeDisabled()
+})
+
+test('uncertain database creation blocks replay and permits explicit inspection', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'New database', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create database', exact: true })
+  await dialog.getByLabel('Database name', { exact: true }).fill('qa_uncertain')
+  await dialog.getByRole('button', { name: 'Review SQL', exact: true }).click()
+  await dialog.getByLabel('Type database name to confirm').fill('qa_uncertain')
+  await page.evaluate(() => { (window as any).__databaseOutcome = 'unknown' })
+  await dialog.getByRole('button', { name: 'Create database', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('could not be confirmed')
+  await expect(dialog.getByRole('button', { name: 'Create database', exact: true })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Check database' }).click()
+  await expect(dialog.getByRole('status')).toContainText('does not prove which request created it')
+  expect(await page.evaluate(() => (window as any).__databaseCreates)).toBe(1)
+  expect(await page.evaluate(() => (window as any).__databaseChecks)).toBe(1)
+})
+
+test('database creation review does not apply underlying table drafts by shortcut', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: '▦ grid_rows', exact: true }).click()
+  await page.getByRole('gridcell', { name: 'Synthetic row 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit local draft' }).click()
+  await page.getByRole('textbox', { name: 'Draft value' }).fill('Still a draft')
+  await page.getByRole('button', { name: 'Queue draft' }).click()
+  await page.getByRole('button', { name: 'New database', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+s')
+  expect(await page.evaluate(() => (window as any).__applies ?? 0)).toBe(0)
+  expect(await page.evaluate(() => (window as any).__databaseCreates ?? 0)).toBe(0)
+  await page.getByRole('dialog', { name: 'Create database', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.locator('.draft-bar')).toContainText('1 changed cells')
 })

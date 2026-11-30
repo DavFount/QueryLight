@@ -42,6 +42,8 @@ Use **Import CSV** in an eligible table’s Data view to preview and map a UTF-8
 
 Use **New table** in the explorer on any supported engine, or **New schema** on PostgreSQL, to review generated SQL before creation. PostgreSQL SQL tabs have **Begin**, **Commit**, and **Rollback** controls for their dedicated session. **SQL settings** sets the default execution mode and page size for new keyed table previews. [Desktop test steps](docs/testing-m1.md#postgresql-creation-row-drafts-transactions-and-pagination)
 
+Use **New database** on any supported engine to review Go-generated SQL, then retype the name before creation. MariaDB/MySQL refresh the Database selector; PostgreSQL offers a separate connection setup without changing the current workspace. Creation uses server defaults and the connected account's permissions. [Database creation tests](docs/testing-m1.md#database-creation)
+
 In **Connections**, enter the connection settings and click **Save Connection**. Select **Remember password** to use macOS Keychain or Windows Credential Manager. Select a saved connection and use **Export…** to create a shareable `.querylight-connection.json` file. Your teammate can use **Import…** and enter their own password. The file includes server and username details, so share it with the intended team.
 
 To keep unfinished SQL after restarting, open **SQL settings** in the connected SQL workspace and enable **Recover unfinished SQL tabs**. Querylight saves edited SQL as local plain text. After restarting, connect to the original server and open **Connections → Restore SQL**. Turning recovery off clears its saved copies. [SQL recovery test steps](docs/testing-m1.md#sql-recovery)

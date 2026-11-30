@@ -10,6 +10,8 @@ export function CancelOperation(arg1:string):Promise<application.ActionReply>;
 
 export function CheckAccess(arg1:application.AccessRequest):Promise<application.AccessCheckReply>;
 
+export function CheckDatabase(arg1:application.CreateDatabaseRequest):Promise<application.DatabaseStatus>;
+
 export function CheckpointSQL(arg1:string,arg2:application.SQLDraft):Promise<application.ActionReply>;
 
 export function ChooseCSVImport(arg1:string):Promise<application.CSVSourceReply>;
@@ -62,6 +64,8 @@ export function PreviewAccess(arg1:application.AccessRequest):Promise<applicatio
 
 export function PreviewCSVImport(arg1:application.CSVImportRequest):Promise<application.CSVPreviewReply>;
 
+export function PreviewCreateDatabase(arg1:application.CreateDatabaseRequest):Promise<application.CreatePreview>;
+
 export function PreviewCreateObject(arg1:application.CreateObjectRequest):Promise<application.CreatePreview>;
 
 export function PreviewTableDesign(arg1:application.TableDesignRequest):Promise<application.CreatePreview>;
@@ -91,6 +95,8 @@ export function StartAccess(arg1:application.AccessRequest):Promise<application.
 export function StartApply(arg1:application.ApplyRequest):Promise<application.ActionReply>;
 
 export function StartCSVImport(arg1:application.CSVImportRequest):Promise<application.ActionReply>;
+
+export function StartCreateDatabase(arg1:application.CreateDatabaseRequest):Promise<application.ActionReply>;
 
 export function StartCreateObject(arg1:application.CreateObjectRequest):Promise<application.ActionReply>;
 

@@ -603,6 +603,22 @@ export namespace application {
 	        this.defaultValue = source["defaultValue"];
 	    }
 	}
+	export class CreateDatabaseRequest {
+	    connectionID: string;
+	    name: string;
+	    confirmation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreateDatabaseRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionID = source["connectionID"];
+	        this.name = source["name"];
+	        this.confirmation = source["confirmation"];
+	    }
+	}
 	export class CreateObjectRequest {
 	    connectionID: string;
 	    schema: string;
@@ -650,6 +666,38 @@ export namespace application {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sql = source["sql"];
+	        this.error = this.convertValues(source["error"], Failure);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DatabaseStatus {
+	    exists: boolean;
+	    error?: Failure;
+	
+	    static createFrom(source: any = {}) {
+	        return new DatabaseStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.exists = source["exists"];
 	        this.error = this.convertValues(source["error"], Failure);
 	    }
 	

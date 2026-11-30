@@ -93,6 +93,16 @@ func (a *App) StartCreateObject(req application.CreateObjectRequest) application
 	return a.service.StartCreateObject(req)
 }
 
+func (a *App) PreviewCreateDatabase(req application.CreateDatabaseRequest) application.CreatePreview {
+	return a.service.PreviewCreateDatabase(req)
+}
+func (a *App) StartCreateDatabase(req application.CreateDatabaseRequest) application.ActionReply {
+	return a.service.StartCreateDatabase(req)
+}
+func (a *App) CheckDatabase(req application.CreateDatabaseRequest) application.DatabaseStatus {
+	return a.service.CheckDatabase(req)
+}
+
 func (a *App) GetPreferences() application.PreferencesReply {
 	return application.DesktopPreferences(nil)
 }
