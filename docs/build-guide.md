@@ -268,6 +268,18 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [ ] Support all server-valid column types in each engine’s creation and editing forms.
 - [ ] Add PostgreSQL permissions and role creation, then add MariaDB and MySQL account and permission management.
 
+### Windows desktop acceptance — user report, 2026-11-30
+
+- [x] Saved Connections.
+- [x] Creating Tables.
+- [x] Creating Index and Keys.
+- [x] Structure View.
+- [x] Renaming Tables + Saved Query Review.
+- [x] Permissions.
+- [x] Creating Accounts.
+
+These passes record the user's named Windows workflows. Engine-by-engine coverage and detailed subcases were not specified; they do not close separate checks for profile import/export, Credential Manager behavior, transaction controls, Apply Changes, CSV rollback, SQL recovery, or native exit. See [Windows acceptance report](testing-m1.md#windows-acceptance-report--2026-11-30).
+
 ### M3 and distribution
 
 - [x] Add bounded table identity/column metadata and structural candidate reasons; unit rules and keyed/keyless metadata checks passed on both fixture engines (2026-10-15). This does not enable editing or validate write privileges.

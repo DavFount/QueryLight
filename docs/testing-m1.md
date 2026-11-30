@@ -2,6 +2,22 @@
 
 This build is ready for user testing of connection → explorer → table inspection/local text drafts → SQL execution. Text/NULL drafts can be applied, and the SQL workspace includes local query history. Pagination and manual transaction controls remain pending. Explicit SQL can modify data; use only the disposable fixtures below.
 
+## Windows acceptance report — 2026-11-30
+
+The user reports the following workflows passed in the Windows desktop app:
+
+| Workflow | Result |
+| --- | --- |
+| Saved Connections | Pass |
+| Creating Tables | Pass |
+| Creating Index and Keys | Pass |
+| Structure View | Pass |
+| Renaming Tables + Saved Query Review | Pass |
+| Permissions | Pass |
+| Creating Accounts | Pass |
+
+This is user-reported native acceptance, separate from automated checks. The report does not specify engine-by-engine coverage or individual subcases. Keep remaining checks open for Apply Changes/conflicts, transactions, CSV rollback, recovery and settings persistence, profile import/export and Credential Manager details, and the styled application-close flow.
+
 ## Start
 
 ```powershell
