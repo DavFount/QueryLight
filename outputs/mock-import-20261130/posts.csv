@@ -1,0 +1,12 @@
+"user_id","body"
+"10001","My first mock post."
+"10001","A second post, with a comma."
+"10002","Testing the author relationship."
+"10002","A quote test: ""Hello, Querylight!"""
+"10003","Unicode test: café and 雪."
+"10003","First line.
+Second line in the same post."
+"10004","A short update from Casey."
+"10004","Foreign keys should link this post to Casey."
+"10005","Avery joins the mock discussion."
+"10005","Final sample post for the CSV import."

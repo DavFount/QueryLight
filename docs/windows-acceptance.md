@@ -109,6 +109,8 @@ Expect implicit-commit feedback and no open transaction. A separate SQL tab must
 
 ## D. CSV success, repeated import, and rollback
 
+Native Windows PostgreSQL import into the user's mock user/posts tables passed (user-confirmed, 2026-11-30). This records the successful import path; the failure/rollback/repeat cases below and native import on the other engines remain separate checks.
+
 Save the following as a local UTF-8 CSV, then Import CSV into the acceptance table. Map label to label, note to note, and quantity to quantity. Use the explicit NULL rule for an empty note.
 
 ```csv

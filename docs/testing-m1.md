@@ -17,6 +17,7 @@ The user reports the following workflows passed in the Windows desktop app:
 | Renaming Tables + Saved Query Review | Pass |
 | Permissions | Pass |
 | Creating Accounts | Pass |
+| PostgreSQL CSV import into mock user/posts tables | Pass (user-confirmed, 2026-11-30) |
 
 This is user-reported native acceptance, separate from automated checks. The report does not specify engine-by-engine coverage or individual subcases. Keep remaining checks open for Apply Changes/conflicts, transactions, CSV rollback, recovery and settings persistence, profile import/export and Credential Manager details, and the styled application-close flow.
 
