@@ -267,7 +267,8 @@ Checked items have existing evidence from setup or explicit product approval. Un
 - [x] Verify the Structure view, type dropdown, and foreign-key creation after correcting incompatible column types (user-confirmed on macOS, 2026-11-29). [Native Structure checks](testing-m1.md#table-structure)
 - [ ] Support all server-valid column types in each engine’s creation and editing forms.
 - [x] Add reviewed object grants/revokes, login/group-role creation, and membership workflows on PostgreSQL, MariaDB, and MySQL. Live role-based sign-in, default activation and revocation tests pass on all three fixtures; direct grants and PostgreSQL ownership are distinguished in the UI.
-- [ ] Verify the revamped permission workflow and role-based sign-in in the native Windows/macOS app. [Exact walkthrough](testing-m1.md#permissions-and-role-membership)
+- [x] Verify the revamped permission workflow and role-based sign-in across PostgreSQL, MariaDB, and MySQL in the native Windows app (user-confirmed, 2026-11-30). [Exact walkthrough](testing-m1.md#permissions-and-role-membership)
+- [ ] Verify the revised permission workflow in the native macOS app.
 
 ### Windows desktop acceptance — user report, 2026-11-30
 

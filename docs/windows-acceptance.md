@@ -200,7 +200,7 @@ Native Windows database creation works on PostgreSQL, MariaDB, and MySQL, and th
 
 ## M. Revamped permissions and role membership
 
-Follow the [exact permissions walkthrough](testing-m1.md#permissions-and-role-membership) using fresh local accounts/roles/tables on all three fixtures. Check optional account lookup/manual entry, ownership versus privileges, group creation, role assignment, separate MariaDB/MySQL default activation, a fresh login that reads through the role, and loss of access after membership removal. This revised native workflow has not yet been accepted; the earlier Permissions/Creating Accounts passes cover the previous UI.
+Follow the [exact permissions walkthrough](testing-m1.md#permissions-and-role-membership) using fresh local accounts/roles/tables on all three fixtures. Check optional account lookup/manual entry, ownership versus privileges, group creation, role assignment, separate MariaDB/MySQL default activation, a fresh login that reads through the role, and loss of access after membership removal. The user approved the revised layout and confirmed this workflow works across all three engines on Windows (2026-11-30). This supersedes the earlier Permissions/Creating Accounts acceptance for the previous UI; macOS acceptance of the revision remains separate.
 
 ## Cleanup and result recording
 

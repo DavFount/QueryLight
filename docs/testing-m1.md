@@ -344,7 +344,7 @@ Database creation UX follow-up (2026-11-30): labeled Connection/Server details, 
 
 ## Permissions and role membership
 
-Use only disposable local fixtures. Native acceptance of this revised workflow is pending. Use fresh names if any below already exist; never reuse production identities. Admin connections use database `querylight_test`, password `querylight-root-local-only`, and TLS off: PostgreSQL `postgres` at `127.0.0.1:15432`, MariaDB `root` at `127.0.0.1:13306`, MySQL `root` at `127.0.0.1:13307`.
+Native Windows acceptance (2026-11-30): the user approved the revised permissions layout and confirmed all workflows work across PostgreSQL, MariaDB, and MySQL. Native macOS acceptance of this revision remains separate. Use only disposable local fixtures for repeats. Use fresh names if any below already exist; never reuse production identities. Admin connections use database `querylight_test`, password `querylight-root-local-only`, and TLS off: PostgreSQL `postgres` at `127.0.0.1:15432`, MariaDB `root` at `127.0.0.1:13306`, MySQL `root` at `127.0.0.1:13307`.
 
 1. As the local administrator, create the test table in Statement mode. PostgreSQL:
 
